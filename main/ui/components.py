@@ -120,14 +120,26 @@ def progress_html(
     percent = max(0.0, min(100.0, percent))
     elapsed_txt = format_hms(elapsed) if elapsed else "-"
     eta = "" if done else eta_html(percent, eta_seconds)
+    # data-* attributes let the page script mirror progress in the tab title.
+    state = "done" if done else "running"
     return f"""
-<div class='progress-wrap'>
+<div class='progress-wrap' data-percent='{percent:.0f}' data-state='{state}'>
   <div style='display:flex;justify-content:space-between;margin-bottom:0.4rem'>
     <b>{html.escape(status_text)}</b><span>{percent:.0f}%</span>
   </div>
   <div class='progress-bar-outer'><div class='progress-bar-inner' style='width:{percent:.1f}%'></div></div>
   <div class='progress-stats'><span>Elapsed: {elapsed_txt}</span>{eta}</div>
 </div>"""
+
+
+def download_item_html(url: str, filename: str, size: int) -> str:
+    """One download row: download button, size, and a copy-link button."""
+    return (
+        f"<li><a href='{html.escape(url)}' download>{html.escape(filename)}</a>"
+        f"<span class='dim'>{format_size(size)}</span>"
+        f"<button type='button' class='copy-link' data-href='{html.escape(url)}'>"
+        "Copy link</button></li>"
+    )
 
 
 def error_html(message: str, details: str = "") -> str:
@@ -152,8 +164,7 @@ def result_card_html(state) -> str:
     )
     remaining = format_countdown(seconds_until(res.expires_unix))
     downloads = "".join(
-        f"<li><a href='/api/jobs/{res.prefix}/download/{o.id}' download>"
-        f"{html.escape(o.filename)}</a> <span class='dim'>({format_size(o.size)})</span></li>"
+        download_item_html(f"/api/jobs/{res.prefix}/download/{o.id}", o.filename, o.size)
         for o in res.outputs
     )
     previews = []
@@ -228,7 +239,8 @@ class OpUI:
             self.result_files = gr.HTML()
             with gr.Accordion("Advanced details", open=False):
                 self.cmd_md = gr.Markdown()
-            self.delete_btn = gr.Button("Delete now", variant="stop", size="sm")
+            self.delete_btn = gr.Button("Delete files now", variant="stop", size="sm",
+                                        elem_classes=["delete-job"])
         self.job_state = gr.State({})
 
     def outputs(self) -> list:

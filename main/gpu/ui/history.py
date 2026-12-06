@@ -14,6 +14,7 @@ from core.time_utils import format_countdown, format_size
 
 from gpu.backend.services import get_services
 from gpu.ui.common import download_url
+from ui.components import download_item_html
 
 HEADERS = ["Operation", "File", "Size", "Source", "Expires in", "Completed (UTC)"]
 
@@ -44,7 +45,7 @@ def history_tab():
 
     with gr.Group(visible=False) as detail_group:
         detail_md = gr.Markdown()
-        delete_btn = gr.Button("Delete this job", variant="stop", size="sm")
+        delete_btn = gr.Button("Delete this job", variant="stop", size="sm", elem_classes=["delete-job"])
     selected_prefix = gr.State("")
 
     def _refresh():
@@ -63,8 +64,7 @@ def history_tab():
         except Exception:
             return gr.update(visible=False), "", ""
         links = "".join(
-            f"<li><a href='{download_url(prefix, o.id)}' download>{html.escape(o.filename)}</a>"
-            f" <span class='dim'>({format_size(o.size)})</span></li>"
+            download_item_html(download_url(prefix, o.id), o.filename, o.size)
             for o in manifest.outputs
         )
         detail = (

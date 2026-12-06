@@ -7,6 +7,7 @@ import gradio as gr
 from backend.services import get_services
 from core.storage.retention import seconds_until
 from core.time_utils import format_countdown, format_size
+from ui.components import download_item_html
 
 HEADERS = ["Operation", "File", "Size", "Source", "Expires in", "Completed (UTC)"]
 
@@ -38,7 +39,7 @@ def history_tab():
     with gr.Group(visible=False) as detail_group:
         detail_md = gr.Markdown()
         detail_files = gr.HTML()
-        delete_btn = gr.Button("Delete this job", variant="stop", size="sm")
+        delete_btn = gr.Button("Delete this job", variant="stop", size="sm", elem_classes=["delete-job"])
     selected_prefix = gr.State("")
 
     def _refresh():
@@ -57,8 +58,7 @@ def history_tab():
         except Exception:
             return gr.update(visible=False), None, "", ""
         links = "".join(
-            f"<li><a href='/api/jobs/{prefix}/download/{o.id}' download>"
-            f"{html.escape(o.filename)}</a> <span class='dim'>({format_size(o.size)})</span></li>"
+            download_item_html(f"/api/jobs/{prefix}/download/{o.id}", o.filename, o.size)
             for o in manifest.outputs
         )
         detail = (
