@@ -9,7 +9,7 @@ from gpu.backend.services import get_services
 from gpu.ui import history, stems, transcription, upscale
 from ui.app import build_basic_tool_tabs
 from ui.components import upload_row
-from ui.shell import global_controls
+from ui.shell import global_controls, header_html
 
 QUOTA_BANNER = """
 <div class='media-info-card' style='margin-bottom:0.8rem'>
@@ -26,12 +26,11 @@ def _header() -> str:
     if cpu_url:
         link = (f" &middot; <a href='{html.escape(cpu_url)}' target='_blank'>"
                 "Open the CPU Toolbox</a>")
-    return f"""
-<div class='app-header'>
-  <h1>Media AI Toolbox</h1>
-  <p>Whisper transcription, Demucs stem separation, and Real-ESRGAN upscaling.{link}</p>
-</div>
-"""
+    return header_html(
+        "Media AI Toolbox",
+        f"Whisper transcription, Demucs stem separation, and Real-ESRGAN upscaling.{link}",
+        logo="✦",
+    )
 
 
 def build_blocks() -> gr.Blocks:
@@ -42,13 +41,14 @@ def build_blocks() -> gr.Blocks:
         gr.HTML(QUOTA_BANNER)
         gr.Markdown(
             "Upload once, then reuse this media in the compatible Video, Audio, "
-            "Subtitle, Transcription, Stem Separation, and AI Upscaling tools."
+            "Subtitle, Transcription, Stem Separation, and AI Upscaling tools.",
+            elem_classes=["hint"],
         )
         shared_media = upload_row(
             "Shared media",
             file_types=["video", "audio", "image"],
         )
-        with gr.Tabs():
+        with gr.Tabs(elem_classes=["main-tabs"]):
             def _gpu_tabs() -> None:
                 with gr.Tab("Transcription"):
                     transcription.transcription_tab(shared_media)
