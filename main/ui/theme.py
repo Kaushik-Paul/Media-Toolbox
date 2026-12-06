@@ -39,7 +39,6 @@ CSS = """
     gap: 0.75rem;
 }
 .activity-actions > * { margin: 0 !important; }
-.activity-actions input,
 .activity-actions button { min-height: 42px; }
 
 .url-fetch-actions {
