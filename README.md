@@ -92,8 +92,11 @@ visitor's Hugging Face GPU quota.
 2. For URL input, paste a public direct-media, Google Drive, OneDrive, or
    SharePoint link and select **Fetch URL**.
 3. Wait for FFprobe to validate the source and display its media details.
-4. Choose a tool, configure its options, and start the operation.
-5. Preview or download the result, or retrieve it later from **History**.
+4. Choose a tool, configure its options, and start the operation. The
+   progress card shows elapsed time and an estimated time remaining, the
+   browser tab title shows the percentage, and **Cancel** stops the job.
+5. Preview or download the result (or **Copy link** to open it on another
+   device), or retrieve it later from **History**.
 
 Public cloud-drive links must be downloadable without signing in. Server-side
 URL fetching is often the fastest option for large files because the source is
