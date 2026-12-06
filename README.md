@@ -31,7 +31,7 @@ same interface, job format, history, and private Hugging Face Storage Bucket.
 
 Each Space accepts only one upload, URL fetch, or conversion at a time. This
 keeps large jobs from exhausting the worker. The activity toolbar shows the
-current state and provides a password-protected force-cancel action.
+current state and provides a force-cancel action.
 
 ## Available tools
 
@@ -221,7 +221,6 @@ main/
 | `FFMPEG_PATH` | `ffmpeg` | FFmpeg executable |
 | `FFPROBE_PATH` | `ffprobe` | FFprobe executable |
 | `PORT` | `7860` | HTTP server port |
-| `TOOLBOX_PASSWORD` | Empty | Force-cancel password; also the GPU login password |
 
 Additional tuning options are defined in
 [`main/core/config.py`](main/core/config.py).
@@ -231,7 +230,7 @@ Additional tuning options are defined in
 | Variable | Default | Purpose |
 |---|---:|---|
 | `TOOLBOX_USERNAME` | Empty | Login username; authentication is disabled unless both credentials are set |
-| `TOOLBOX_PASSWORD` | Empty | Login and force-cancel password |
+| `TOOLBOX_PASSWORD` | Empty | Login password |
 | `WHISPER_MODEL` | `openai/whisper-large-v3-turbo` | Transcription model |
 | `DEMUCS_MODEL` | `htdemucs` | Stem-separation model |
 | `ENABLE_DEMUCS` | `true` | Show Stem Separation |
