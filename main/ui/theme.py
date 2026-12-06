@@ -184,7 +184,7 @@ CSS = """
 .result-stats .stat span { font-size: 0.78rem; color: var(--mt-muted); }
 
 .expiry-note { font-size: 0.85rem; color: var(--mt-muted); }
-.result-preview { display: block; max-width: 100%; max-height: 32rem; border-radius: 10px; margin-top: 0.8rem; }
+.result-preview { display: block; max-width: 100%; max-height: 26rem; border-radius: 10px; margin-top: 0.8rem; }
 .result-audio { display: block; width: 100%; margin-top: 0.35rem; }
 
 .download-list { list-style: none; padding: 0 !important; margin: 0.8rem 0 0.35rem !important;
@@ -198,6 +198,19 @@ CSS = """
 }
 .download-list a::before { content: "\\2193"; }
 .download-list a:hover { filter: brightness(1.08); }
+.copy-link {
+    border: 1px solid var(--mt-border); border-radius: 8px; background: var(--mt-surface);
+    color: var(--body-text-color); font: inherit; font-size: 0.82rem; cursor: pointer;
+    padding: 0.3rem 0.65rem;
+}
+.copy-link:hover { border-color: var(--color-accent); color: var(--color-accent); }
+.copy-link.copied { border-color: var(--mt-success); color: var(--mt-success); }
+
+.delete-job { align-self: flex-end; width: auto !important; max-width: max-content;
+    margin: 0.2rem 0.6rem 0.6rem auto !important;
+    color: var(--mt-danger) !important; border: 1px solid color-mix(in srgb, var(--mt-danger) 45%, transparent) !important;
+    background: var(--mt-surface) !important; }
+.delete-job:hover { background: color-mix(in srgb, var(--mt-danger) 10%, var(--mt-surface)) !important; }
 
 .error-card {
     border-color: color-mix(in srgb, var(--mt-danger) 55%, transparent);
@@ -226,7 +239,7 @@ CSS = """
     .media-info-card, .progress-wrap, .result-card, .error-card { padding: 0.8rem 0.9rem; }
     .activity-actions, .url-fetch-actions { align-items: stretch; }
     .activity-actions > *, .url-fetch-actions > * { min-width: 100% !important; }
-    .download-list a { width: 100%; justify-content: center; }
+    .download-list a { flex: 1 1 100%; justify-content: center; }
 }
 """
 
@@ -270,7 +283,55 @@ THEME_JS = """
         nextUrl.searchParams.set("__theme", next);
         window.location.replace(nextUrl.toString());
     }, true);
-    new MutationObserver(refreshLabel).observe(document.documentElement, {childList: true, subtree: true});
+
+    // Copy-link buttons in result cards and history (rendered by gr.HTML).
+    document.addEventListener("click", async (event) => {
+        const button = event.target.closest && event.target.closest(".copy-link");
+        if (!button) return;
+        event.preventDefault();
+        const link = new URL(button.dataset.href, window.location.href);
+        link.search = "";  // drop ?__theme so the link is clean to share
+        try {
+            await navigator.clipboard.writeText(link.toString());
+            button.textContent = "Copied!";
+        } catch (_) {
+            window.prompt("Copy this download link:", link.toString());
+        }
+        button.classList.add("copied");
+        setTimeout(() => { button.textContent = "Copy link"; button.classList.remove("copied"); }, 1500);
+    });
+
+    // Mirror the visible job's progress in the browser tab title so it can be
+    // followed from another tab; flag completion until the tab is viewed.
+    const titlePrefix = /^(\\d+% · |✓ Done · )/;
+    let baseTitle = document.title.replace(titlePrefix, "");
+    let wasRunning = false;
+    let doneUnseen = false;
+    const refreshTitle = () => {
+        if (!titlePrefix.test(document.title)) baseTitle = document.title;
+        const running = [...document.querySelectorAll(".progress-wrap[data-state='running']")]
+            .find((el) => el.offsetParent !== null);
+        if (running) {
+            wasRunning = true;
+        } else if (wasRunning) {
+            wasRunning = false;
+            if (document.hidden) doneUnseen = true;
+        }
+        const next = running ? `${running.dataset.percent}% · ${baseTitle}`
+            : doneUnseen ? `✓ Done · ${baseTitle}` : baseTitle;
+        if (document.title !== next) document.title = next;
+    };
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && doneUnseen) { doneUnseen = false; refreshTitle(); }
+    });
+
+    // Gradio patches existing progress markup in place, so watch the data-*
+    // attributes as well as added/removed nodes.
+    new MutationObserver(() => { refreshLabel(); refreshTitle(); })
+        .observe(document.documentElement, {
+            childList: true, subtree: true,
+            attributes: true, attributeFilter: ["data-percent", "data-state"],
+        });
     refreshLabel();
 })();
 """

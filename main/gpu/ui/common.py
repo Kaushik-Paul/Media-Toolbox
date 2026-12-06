@@ -21,7 +21,7 @@ from core.time_utils import format_countdown, format_hms, format_size
 
 from gpu.backend.job_manager import JobStatus, OperationError
 from gpu.backend.services import get_services
-from ui.components import button_states, progress_html, with_button_state
+from ui.components import button_states, download_item_html, progress_html, with_button_state
 
 
 def download_url(prefix: str, file_id: str) -> str:
@@ -197,8 +197,7 @@ def result_card_html(state) -> str:
     )
     remaining = format_countdown(seconds_until(res.expires_unix))
     downloads = "".join(
-        f"<li><a href='{download_url(res.prefix, o.id)}' download>{html.escape(o.filename)}</a>"
-        f" <span class='dim'>({format_size(o.size)})</span></li>"
+        download_item_html(download_url(res.prefix, o.id), o.filename, o.size)
         for o in res.outputs
     )
     previews = "".join(
@@ -241,7 +240,8 @@ class OpUI:
         self.progress = gr.HTML(value="", elem_classes=["collapse-empty"])
         with gr.Group(visible=False) as self.result_group:
             self.result_html = gr.HTML()
-            self.delete_btn = gr.Button("Delete now", variant="stop", size="sm")
+            self.delete_btn = gr.Button("Delete files now", variant="stop", size="sm",
+                                        elem_classes=["delete-job"])
         self.job_state = gr.State({})
 
     def outputs(self) -> list:
