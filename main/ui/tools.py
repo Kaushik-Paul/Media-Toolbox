@@ -44,18 +44,19 @@ def _audio_format_choices() -> list[str]:
 
 
 def video_source_upload() -> UploadContext:
-    gr.Markdown("Upload once, then use this video in any Video tool below.")
+    gr.Markdown("Upload once, then use this video in any Video tool below.", elem_classes=["hint"])
     return upload_row("Shared video", VIDEO_UPLOAD)
 
 
 def audio_source_upload() -> UploadContext:
-    gr.Markdown("Upload once, then use this audio or video's audio track in any Audio tool below.")
+    gr.Markdown("Upload once, then use this audio or video's audio track in any Audio tool below.", elem_classes=["hint"])
     return upload_row("Shared audio or video", AV_UPLOAD)
 
 
 def subtitle_source_uploads() -> tuple[UploadContext, gr.File]:
     gr.Markdown(
-        "Upload the video once for every Subtitle tool. A subtitle file is shared by Add Track and Burn."
+        "Upload the video once for every Subtitle tool. A subtitle file is shared by Add Track and Burn.",
+        elem_classes=["hint"],
     )
     video = upload_row("Shared video", VIDEO_UPLOAD)
     return video, subtitle_file_upload()
@@ -112,7 +113,7 @@ def target_size_tab(source: UploadContext):
         target = gr.Number(label="Target size (MB)", value=200, minimum=1)
         audio_bitrate = gr.Dropdown(AUDIO_BITRATES, value="128k", label="Audio bitrate")
         codec = gr.Dropdown(["h264", "h265"], value="h264", label="Codec")
-    gr.Markdown("Uses two-pass encoding. The actual size lands within a few percent of the target.")
+    gr.Markdown("Uses two-pass encoding. The actual size lands within a few percent of the target.", elem_classes=["hint"])
     ui = OpUI("Encode to size")
     ui.wire("target_size", [file], {"target_mb": target, "audio_bitrate": audio_bitrate, "codec": codec})
 
@@ -142,7 +143,7 @@ def convert_tab(source: UploadContext):
     with gr.Row():
         container = gr.Dropdown(["mp4", "mkv", "mov", "webm"], value="mp4", label="Target container")
         mode = gr.Radio(["auto", "remux", "reencode"], value="auto", label="Mode")
-    gr.Markdown("`auto` remuxes without quality loss when the streams fit the container, otherwise re-encodes.")
+    gr.Markdown("`auto` remuxes without quality loss when the streams fit the container, otherwise re-encodes.", elem_classes=["hint"])
     ui = OpUI("Convert")
     ui.wire("convert_format", [file], {"container": container, "mode": mode})
 
@@ -153,7 +154,7 @@ def trim_tab(source: UploadContext):
         start = gr.Textbox(label="Start", value="00:00:00", placeholder="HH:MM:SS or seconds")
         end = gr.Textbox(label="End", placeholder="HH:MM:SS or seconds (empty = end of file)")
     mode = gr.Radio(["fast", "accurate"], value="fast", label="Cut mode")
-    gr.Markdown("`fast`: stream copy, no quality loss, may not be frame-exact. `accurate`: re-encodes, frame-exact, slower.")
+    gr.Markdown("`fast`: stream copy, no quality loss, may not be frame-exact. `accurate`: re-encodes, frame-exact, slower.", elem_classes=["hint"])
     ui = OpUI("Trim")
     ui.wire("trim", [file], {"start": start, "end": end, "mode": mode})
 
@@ -219,7 +220,7 @@ def speed_tab(source: UploadContext):
         speed = gr.Dropdown(["0.25", "0.5", "0.75", "1.25", "1.5", "2", "custom"], value="1.5", label="Speed")
         custom = gr.Number(label="Custom factor", value=1.5, visible=False)
     speed.change(fn=lambda s: gr.update(visible=s == "custom"), inputs=[speed], outputs=[custom])
-    gr.Markdown("Adjusts both video timestamps and audio tempo.")
+    gr.Markdown("Adjusts both video timestamps and audio tempo.", elem_classes=["hint"])
     ui = OpUI("Change speed")
     ui.wire("change_speed", [file], {"speed": speed, "custom_speed": custom})
 
@@ -279,7 +280,7 @@ def screenshot_tab(source: UploadContext):
 
 def remove_audio_tab(source: UploadContext):
     file = source.file
-    gr.Markdown("The video stream is copied without re-encoding; only the audio is dropped.")
+    gr.Markdown("The video stream is copied without re-encoding; only the audio is dropped.", elem_classes=["hint"])
     ui = OpUI("Remove audio")
     ui.wire("remove_audio", [file], {"mode": gr.State("remove_audio")})
 
@@ -396,7 +397,7 @@ def subtitles_add_tab(video: UploadContext, subtitle: gr.File):
 
 def subtitles_burn_tab(video: UploadContext, subtitle: gr.File):
     picker = _stream_picker(video.info_state)
-    gr.Markdown("Burning renders subtitles into the picture and requires re-encoding.")
+    gr.Markdown("Burning renders subtitles into the picture and requires re-encoding.", elem_classes=["hint"])
     ui = OpUI("Burn subtitles")
     ui.wire("subtitles_burn", [video.file, subtitle],
             {"mode": gr.State("subtitles_burn"), "stream_index": picker})
@@ -409,14 +410,14 @@ def subtitles_burn_tab(video: UploadContext, subtitle: gr.File):
 
 def make_compatible_tab():
     file, info, _ = upload_row("Drop a video here", VIDEO_UPLOAD)
-    gr.Markdown("One-button output: MP4 / H.264 / AAC / yuv420p / fast-start. Plays in essentially every browser and phone.")
+    gr.Markdown("One-button output: MP4 / H.264 / AAC / yuv420p / fast-start. Plays in essentially every browser and phone.", elem_classes=["hint"])
     ui = OpUI("Make compatible")
     ui.wire("make_compatible", [file], {"mode": gr.State("make_compatible")})
 
 
 def optimize_streaming_tab():
     file, info, _ = upload_row("Drop an MP4/MOV here", VIDEO_UPLOAD)
-    gr.Markdown("Moves MP4 metadata for instant playback start. Stream copy, no re-encode.")
+    gr.Markdown("Moves MP4 metadata for instant playback start. Stream copy, no re-encode.", elem_classes=["hint"])
     ui = OpUI("Optimize for streaming")
     ui.wire("optimize_streaming", [file], {"mode": gr.State("optimize_streaming")})
 
@@ -457,7 +458,8 @@ def advanced_tab():
     preview = gr.Markdown()
     gr.Markdown(
         "Input and output files are controlled by the app. Network URLs, extra inputs, "
-        "pipes, and path escapes are rejected."
+        "pipes, and path escapes are rejected.",
+        elem_classes=["hint"],
     )
 
     def _preview_cmd(args_text, ext_value):

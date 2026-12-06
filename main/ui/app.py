@@ -8,14 +8,12 @@ import gradio as gr
 from ui import tools
 from ui.components import UploadContext
 from ui.history import history_tab
-from ui.shell import global_controls
+from ui.shell import global_controls, header_html
 
-HEADER = """
-<div class='app-header'>
-  <h1>Media Toolbox</h1>
-  <p>FFmpeg-powered video & audio conversion. Downloads remain available for 24 hours.</p>
-</div>
-"""
+HEADER = header_html(
+    "Media Toolbox",
+    "FFmpeg-powered video &amp; audio conversion. Downloads stay available for 24 hours.",
+)
 
 
 def build_basic_tool_tabs(
@@ -32,7 +30,7 @@ def build_basic_tool_tabs(
     """
     with gr.Tab("Video"):
         video_source = shared_media or tools.video_source_upload()
-        with gr.Tabs():
+        with gr.Tabs(elem_classes=["tool-tabs"]):
             with gr.Tab("Compress"):
                 tools.compress_tab(video_source)
             with gr.Tab("Target Size"):
@@ -63,7 +61,7 @@ def build_basic_tool_tabs(
                 tools.remove_audio_tab(video_source)
     with gr.Tab("Audio"):
         audio_source = shared_media or tools.audio_source_upload()
-        with gr.Tabs():
+        with gr.Tabs(elem_classes=["tool-tabs"]):
             with gr.Tab("Extract from Video"):
                 tools.extract_audio_tab(audio_source)
             with gr.Tab("Convert"):
@@ -86,7 +84,7 @@ def build_basic_tool_tabs(
         else:
             subtitle_video = shared_media
             subtitle_file = tools.subtitle_file_upload()
-        with gr.Tabs():
+        with gr.Tabs(elem_classes=["tool-tabs"]):
             with gr.Tab("Extract"):
                 tools.subtitles_extract_tab(subtitle_video)
             with gr.Tab("Add Track"):
@@ -96,7 +94,7 @@ def build_basic_tool_tabs(
     if after_subtitles is not None:
         after_subtitles()
     with gr.Tab("Utilities"):
-        with gr.Tabs():
+        with gr.Tabs(elem_classes=["tool-tabs"]):
             with gr.Tab("Make Compatible"):
                 tools.make_compatible_tab()
             with gr.Tab("Optimize Streaming"):
@@ -117,6 +115,6 @@ def build_blocks() -> gr.Blocks:
     with gr.Blocks(title="Media Toolbox") as blocks:
         gr.HTML(HEADER)
         global_controls()
-        with gr.Tabs():
+        with gr.Tabs(elem_classes=["main-tabs"]):
             build_basic_tool_tabs()
     return blocks

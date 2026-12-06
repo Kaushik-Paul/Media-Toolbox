@@ -88,7 +88,8 @@ def probe_upload(file_value):
 
 
 def upload_row(label: str = "Drop media here", file_types: list[str] | None = None) -> UploadContext:
-    file_input = gr.File(label=label, file_count="single", file_types=file_types, type="filepath")
+    file_input = gr.File(label=label, file_count="single", file_types=file_types,
+                         type="filepath", height=170, elem_classes=["upload-zone"])
     with gr.Accordion("Or fetch from a public URL", open=False):
         gr.Markdown(
             "Supports direct media URLs and public Google Drive, OneDrive, or "
@@ -107,7 +108,7 @@ def upload_row(label: str = "Drop media here", file_types: list[str] | None = No
                 "Fetch URL", variant="secondary", scale=1, min_width=160
             )
         fetch_status = gr.HTML(elem_classes=["url-fetch-progress"])
-    info_html = gr.HTML()
+    info_html = gr.HTML(elem_classes=["collapse-empty"])
     info_state = gr.State({})
     file_input.upload(
         fn=probe_upload,
@@ -210,7 +211,7 @@ def result_card_html(state) -> str:
     )
     return f"""
 <div class='result-card'>
-  <b style='font-size:1.05rem'>&#10003; Complete</b>
+  <div class='result-title'>&#10003; Complete</div>
   <div class='result-stats'>
     <div class='stat'><b>{format_size(res.input_size)}</b><span>Input</span></div>
     <div class='stat'><b>{format_size(res.output_size)}</b><span>Output</span></div>
@@ -220,7 +221,7 @@ def result_card_html(state) -> str:
   </div>
   {previews}
   {audio_previews}
-  <ul style='margin:0.6rem 0 0.2rem'>{downloads}</ul>
+  <ul class='download-list'>{downloads}</ul>
   <div class='expiry-note'>Links expire 24 hours after completion.</div>
 </div>"""
 
@@ -234,10 +235,10 @@ class OpUI:
     """Run/cancel/delete buttons plus polling wiring for one GPU operation."""
 
     def __init__(self, run_label: str = "Run"):
-        with gr.Row():
+        with gr.Row(elem_classes=["run-row"]):
             self.run_btn = gr.Button(run_label, variant="primary", scale=3)
             self.cancel_btn = gr.Button("Cancel", variant="stop", scale=1, visible=False)
-        self.progress = gr.HTML(value="")
+        self.progress = gr.HTML(value="", elem_classes=["collapse-empty"])
         with gr.Group(visible=False) as self.result_group:
             self.result_html = gr.HTML()
             self.delete_btn = gr.Button("Delete now", variant="stop", size="sm")
