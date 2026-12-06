@@ -13,6 +13,7 @@ from typing import NamedTuple
 
 import gradio as gr
 
+from core.activity import ProgressEta
 from core.models import MediaInfo
 from core.remote_download import RemoteDownloadError, download_remote_media
 from core.storage.retention import seconds_until
@@ -20,6 +21,7 @@ from core.time_utils import format_countdown, format_hms, format_size
 
 from gpu.backend.job_manager import JobStatus, OperationError
 from gpu.backend.services import get_services
+from ui.components import progress_html
 
 
 def download_url(prefix: str, file_id: str) -> str:
@@ -163,19 +165,6 @@ def upload_row(label: str = "Drop media here", file_types: list[str] | None = No
 # ---------------------------------------------------------------------------
 
 
-def progress_html(percent: float, status_text: str, elapsed: float | None = None) -> str:
-    percent = max(0.0, min(100.0, percent))
-    elapsed_txt = format_hms(elapsed) if elapsed else "-"
-    return f"""
-<div class='progress-wrap'>
-  <div style='display:flex;justify-content:space-between;margin-bottom:0.4rem'>
-    <b>{html.escape(status_text)}</b><span>{percent:.0f}%</span>
-  </div>
-  <div class='progress-bar-outer'><div class='progress-bar-inner' style='width:{percent:.1f}%'></div></div>
-  <div class='progress-stats'><span>Elapsed: {elapsed_txt}</span></div>
-</div>"""
-
-
 def error_html(message: str, details: str = "") -> str:
     detail_html = ""
     if details:
@@ -305,6 +294,7 @@ class OpUI:
 
         started = time.monotonic()
         state_box = {"job_id": job_id}
+        eta = ProgressEta()
         while True:
             state = services.jobs.get(job_id)
             if state is None:
@@ -313,14 +303,16 @@ class OpUI:
                 return
             if state.status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
                 break
-            yield (progress_html(state.percent, state.status_text, time.monotonic() - started),
+            eta.observe(state.percent)
+            yield (progress_html(state.percent, state.status_text,
+                                 time.monotonic() - started, eta.eta_seconds()),
                    gr.update(visible=False), "", state_box)
             time.sleep(0.5)
 
         if state.status == JobStatus.COMPLETED and state.result:
             state_box["prefix"] = state.result.prefix
             yield (
-                progress_html(100, "Complete", time.monotonic() - started),
+                progress_html(100, "Complete", time.monotonic() - started, done=True),
                 gr.update(visible=True),
                 result_card_html(state),
                 state_box,
