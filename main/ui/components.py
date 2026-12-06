@@ -193,6 +193,20 @@ def result_card_html(state) -> str:
 # ---------------------------------------------------------------------------
 
 
+def button_states(running: bool) -> tuple:
+    """(run button, cancel button) updates: Cancel replaces Run while a job runs."""
+    return gr.update(visible=not running), gr.update(visible=running)
+
+
+def with_button_state(frames, n_outputs: int):
+    """Wrap a job-polling generator so Run/Cancel swap for its duration."""
+    skip = [gr.skip()] * n_outputs
+    yield (*skip, *button_states(True))
+    for frame in frames:
+        yield (*frame, gr.skip(), gr.skip())
+    yield (*skip, *button_states(False))
+
+
 class OpUI:
     """Standard per-operation components and event wiring."""
 
@@ -225,17 +239,25 @@ class OpUI:
         param_keys = list(param_components.keys())
         inputs = list(file_components) + [param_components[k] for k in param_keys]
 
-        def _run(*values):
-            yield from self._execute(operation, values[: len(file_components)],
-                                     dict(zip(param_keys, values[len(file_components):])))
+        outputs = self.outputs()
 
-        event = self.run_btn.click(fn=_run, inputs=inputs, outputs=self.outputs())
+        def _run(*values):
+            frames = self._execute(operation, values[: len(file_components)],
+                                   dict(zip(param_keys, values[len(file_components):])))
+            yield from with_button_state(frames, len(outputs))
+
+        event = self.run_btn.click(fn=_run, inputs=inputs,
+                                   outputs=outputs + [self.run_btn, self.cancel_btn])
 
         def _cancel(state):
             if state and state.get("job_id"):
                 services.jobs.cancel(state["job_id"])
+            # The cancelled generator never yields its final frame, so restore here.
+            return (*button_states(False), error_html("Job cancelled."))
 
-        self.cancel_btn.click(fn=_cancel, inputs=[self.job_state], outputs=[], cancels=[event])
+        self.cancel_btn.click(fn=_cancel, inputs=[self.job_state],
+                              outputs=[self.run_btn, self.cancel_btn, self.progress],
+                              cancels=[event], queue=False)
 
         def _delete(state):
             if state and state.get("prefix"):
