@@ -1,7 +1,6 @@
 """Application-wide controls shared by the CPU and GPU Spaces."""
 from __future__ import annotations
 
-import hmac
 import html
 import time
 
@@ -25,24 +24,15 @@ THEME_TOGGLE = """
 
 
 def global_controls() -> None:
-    """Theme toggle and password-protected force cancellation."""
+    """Theme toggle and toolbox activity / force cancellation."""
     gr.HTML(THEME_TOGGLE)
     with gr.Accordion("Toolbox activity / force cancel", open=False):
         gr.Markdown(
             "Only one upload or conversion can run at a time. Check activity shows "
-            "live progress and an estimated time remaining. Force cancel is "
-            "protected by the same `TOOLBOX_PASSWORD` used by the GPU login."
+            "live progress and an estimated time remaining. Force cancel stops "
+            "whatever is currently running."
         )
         with gr.Row(equal_height=True, elem_classes=["activity-actions"]):
-            password = gr.Textbox(
-                label="Cancel password",
-                placeholder="Cancel password",
-                show_label=False,
-                type="password",
-                max_lines=1,
-                scale=2,
-                min_width=220,
-            )
             status_btn = gr.Button("Check activity", scale=1, min_width=180)
             cancel_btn = gr.Button(
                 "Force cancel current", variant="stop", scale=1, min_width=220
@@ -62,15 +52,7 @@ def global_controls() -> None:
             queue=False, show_progress="hidden",
         )
 
-        def _cancel(value: str) -> str:
-            expected = get_services().settings.cancel_password
-            if not expected:
-                return (
-                    "<div class='error-card'><b>Force cancel is disabled.</b> "
-                    "Set the TOOLBOX_PASSWORD Space secret.</div>"
-                )
-            if not hmac.compare_digest(value or "", expected):
-                return "<div class='error-card'><b>Incorrect password.</b></div>"
+        def _cancel() -> str:
             current = get_services().activity.cancel_current()
             if not current.busy:
                 return "<div class='media-info-card'><b>Nothing is running.</b></div>"
@@ -80,7 +62,7 @@ def global_controls() -> None:
                 "become available as soon as the active worker exits.</div>"
             )
 
-        cancel_btn.click(fn=_cancel, inputs=[password], outputs=[status], queue=False)
+        cancel_btn.click(fn=_cancel, inputs=[], outputs=[status], queue=False)
 
 
 def _status_html(current: ActivitySnapshot) -> str:

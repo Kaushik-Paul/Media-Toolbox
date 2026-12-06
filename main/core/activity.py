@@ -71,7 +71,7 @@ class ActivityCoordinator:
             if self._token:
                 raise ActivityBusyError(
                     f"Toolbox is busy: {self._label or self._kind}. "
-                    "Wait for it to finish or use the password-protected force cancel."
+                    "Wait for it to finish or use Force cancel in Toolbox activity."
                 )
             token = uuid.uuid4().hex
             cancel_event = threading.Event()
