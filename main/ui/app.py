@@ -106,8 +106,8 @@ def build_basic_tool_tabs(
     with gr.Tab("Advanced"):
         tools.advanced_tab()
     if include_history:
-        with gr.Tab("History"):
-            history_tab()
+        with gr.Tab("History") as history:
+            history_tab(history)
 
 
 def build_blocks() -> gr.Blocks:

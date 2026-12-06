@@ -62,6 +62,6 @@ def build_blocks() -> gr.Blocks:
                 after_subtitles=_gpu_tabs,
                 shared_media=shared_media,
             )
-            with gr.Tab("History"):
-                history.history_tab()
+            with gr.Tab("History") as history_tab:
+                history.history_tab(history_tab)
     return blocks

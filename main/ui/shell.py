@@ -40,9 +40,9 @@ def header_html(title: str, subtitle_html: str, logo: str = "▶") -> str:
 
 def global_controls() -> None:
     """Toolbox activity / force cancellation (the theme toggle is in the header)."""
-    with gr.Accordion("Toolbox activity / force cancel", open=False):
+    with gr.Accordion("Toolbox activity / force cancel", open=False) as panel:
         gr.Markdown(
-            "Only one upload or conversion can run at a time. Check activity shows "
+            "Only one upload or conversion can run at a time. This panel shows "
             "live progress and an estimated time remaining. Force cancel stops "
             "whatever is currently running."
         )
@@ -61,6 +61,9 @@ def global_controls() -> None:
             return _status_html(current), gr.Timer(active=current.busy)
 
         status_btn.click(fn=_refresh, inputs=[], outputs=[status, refresh], queue=False)
+        # Opening the panel shows the current status without an extra click.
+        panel.expand(fn=_refresh, inputs=[], outputs=[status, refresh],
+                     queue=False, show_progress="hidden")
         refresh.tick(
             fn=_refresh, inputs=[], outputs=[status, refresh],
             queue=False, show_progress="hidden",
