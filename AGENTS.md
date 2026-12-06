@@ -146,6 +146,18 @@ Useful overrides: `WORK_DIR=/tmp/mt BUCKET_MOUNT=/tmp/mt-bucket`.
   the uploaded temp file keeps the original basename.
 - Result files are served from the bucket mount via
   `mount_gradio_app(..., allowed_paths=[...])`.
+- Gradio hides tabs that don't fit behind a "⋯" menu (most tools vanished on
+  phones). `ui/theme.py` defeats this by zero-sizing the hidden measuring copy
+  of the labels and wrapping the tab bar; keep `elem_classes` `main-tabs`
+  (sections) / `tool-tabs` (tools) on new `gr.Tabs`.
+- Custom CSS variables that reference Gradio's (`var(--block-...)`) must be
+  declared on `.gradio-container`, not `:root`, or dark mode resolves the
+  light values.
+- Gradio patches `gr.HTML` output in place: a `MutationObserver` watching only
+  `childList` misses progress updates — also observe the attributes you read.
+- Flex items default to `min-width:auto`; wide content (History table) widened
+  the whole page on phones until the container chain got `min-width:0`.
+  Check `document.documentElement.scrollWidth` at 390px after layout changes.
 
 ## Verification checklist after changes
 
@@ -157,6 +169,11 @@ Useful overrides: `WORK_DIR=/tmp/mt BUCKET_MOUNT=/tmp/mt-bucket`.
 3. Generate synthetic media with FFmpeg lavfi (`testsrc2`, `sine`) and run the
    affected operation through `backend.services.init_services().jobs.submit(...)`.
 4. Exercise the API: `/_health`, `/api/jobs`, download, delete.
+   For UI changes, screenshot with headless Chrome at 1366/820/390px
+   (`google-chrome --headless=new --screenshot=... --window-size=W,H URL`;
+   add `--blink-settings=preferredColorScheme=0` for dark mode).
+   The GPU app loads the repo `.env`; run it locally with
+   `TOOLBOX_USERNAME= TOOLBOX_PASSWORD=` to skip the login page.
 5. If storage/expiry changed: run `cleanup/cleanup.py --bucket <dir> --dry-run`
    then for real, twice (idempotency).
 
