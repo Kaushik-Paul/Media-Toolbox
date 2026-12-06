@@ -22,6 +22,55 @@ _ETA_MIN_OBSERVED_SECONDS = 3.0
 _ETA_MIN_OBSERVED_PERCENT = 0.5
 
 
+class ProgressEta:
+    """Best-effort linear ETA from an observed 0-100 progress rate.
+
+    Shared by the toolbox activity panel and each tool's own progress bar so
+    both show the same estimate. Not thread-safe; callers own the locking.
+    """
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.percent: float | None = None
+        # (time, percent) when progress first moved, and when it last changed.
+        self._anchor: tuple[float, float] | None = None
+        self._last_change: tuple[float, float] | None = None
+
+    def observe(self, percent: float, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        percent = min(100.0, max(0.0, float(percent)))
+        previous = self.percent
+        self.percent = percent
+        if percent > 0 and self._anchor is None:
+            self._anchor = (now, percent)
+            self._last_change = (now, percent)
+        elif previous is None or percent != previous:
+            self._last_change = (now, percent)
+
+    def eta_seconds(self, now: float | None = None) -> float | None:
+        """Seconds remaining, extrapolated from the rate since progress moved.
+
+        Returns None while there is too little history, or once the estimate
+        has run out without progress moving (e.g. a long opaque GPU stage):
+        an honest "estimating" beats a stale countdown stuck at zero.
+        """
+        if self._anchor is None or self._last_change is None or self.percent is None:
+            return None
+        now = time.time() if now is None else now
+        t0, p0 = self._anchor
+        t1, p1 = self._last_change
+        if p1 >= 100.0:
+            return None
+        observed = t1 - t0
+        gained = p1 - p0
+        if observed < _ETA_MIN_OBSERVED_SECONDS or gained < _ETA_MIN_OBSERVED_PERCENT:
+            return None
+        remaining = (100.0 - p1) * observed / gained - (now - t1)
+        return remaining if remaining > 0 else None
+
+
 @dataclass(frozen=True)
 class ActivitySnapshot:
     busy: bool
@@ -52,14 +101,12 @@ class ActivityCoordinator:
         self._started_at = 0.0
         self._cancel_event: threading.Event | None = None
         self._cancel_callback: Callable[[], None] | None = None
-        self._reset_progress()
+        self._progress = ProgressEta()
+        self._detail = ""
 
     def _reset_progress(self) -> None:
-        self._percent: float | None = None
+        self._progress.reset()
         self._detail = ""
-        # (time, percent) when progress first moved, and when it last changed.
-        self._anchor: tuple[float, float] | None = None
-        self._last_change: tuple[float, float] | None = None
 
     def begin(
         self,
@@ -105,14 +152,7 @@ class ActivityCoordinator:
             if detail is not None:
                 self._detail = detail
             if percent is not None:
-                percent = min(100.0, max(0.0, float(percent)))
-                previous = self._percent
-                self._percent = percent
-                if percent > 0 and self._anchor is None:
-                    self._anchor = (now, percent)
-                    self._last_change = (now, percent)
-                elif previous is None or percent != previous:
-                    self._last_change = (now, percent)
+                self._progress.observe(percent, now)
             return True
 
     def finish(self, token: str) -> bool:
@@ -149,30 +189,10 @@ class ActivityCoordinator:
             kind=self._kind,
             label=self._label,
             started_at=self._started_at,
-            percent=self._percent,
+            percent=self._progress.percent,
             detail=self._detail,
-            eta_seconds=self._eta_unlocked(time.time()),
+            eta_seconds=self._progress.eta_seconds(),
         )
-
-    def _eta_unlocked(self, now: float) -> float | None:
-        """Linear ETA from the progress rate since progress first moved.
-
-        Returns None while there is too little history, or once the estimate
-        has run out without progress moving (e.g. a long opaque GPU stage):
-        an honest "estimating" beats a stale countdown stuck at zero.
-        """
-        if self._anchor is None or self._last_change is None or self._percent is None:
-            return None
-        t0, p0 = self._anchor
-        t1, p1 = self._last_change
-        if p1 >= 100.0:
-            return None
-        observed = t1 - t0
-        gained = p1 - p0
-        if observed < _ETA_MIN_OBSERVED_SECONDS or gained < _ETA_MIN_OBSERVED_PERCENT:
-            return None
-        remaining = (100.0 - p1) * observed / gained - (now - t1)
-        return remaining if remaining > 0 else None
 
 
 _activity = ActivityCoordinator()
