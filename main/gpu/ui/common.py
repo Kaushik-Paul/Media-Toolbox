@@ -21,7 +21,7 @@ from core.time_utils import format_countdown, format_hms, format_size
 
 from gpu.backend.job_manager import JobStatus, OperationError
 from gpu.backend.services import get_services
-from ui.components import progress_html
+from ui.components import button_states, progress_html, with_button_state
 
 
 def download_url(prefix: str, file_id: str) -> str:
@@ -253,18 +253,26 @@ class OpUI:
         param_keys = list(param_components.keys())
         inputs = list(file_components) + [param_components[k] for k in param_keys]
 
+        outputs = self.outputs()
+
         def _run(*values):
             params = dict(zip(param_keys, values[len(file_components):]))
             op_name = operation(params) if callable(operation) else operation
-            yield from self._execute(op_name, values[: len(file_components)], params)
+            frames = self._execute(op_name, values[: len(file_components)], params)
+            yield from with_button_state(frames, len(outputs))
 
-        event = self.run_btn.click(fn=_run, inputs=inputs, outputs=self.outputs())
+        event = self.run_btn.click(fn=_run, inputs=inputs,
+                                   outputs=outputs + [self.run_btn, self.cancel_btn])
 
         def _cancel(state):
             if state and state.get("job_id"):
                 services.jobs.cancel(state["job_id"])
+            # The cancelled generator never yields its final frame, so restore here.
+            return (*button_states(False), error_html("Job cancelled."))
 
-        self.cancel_btn.click(fn=_cancel, inputs=[self.job_state], outputs=[], cancels=[event])
+        self.cancel_btn.click(fn=_cancel, inputs=[self.job_state],
+                              outputs=[self.run_btn, self.cancel_btn, self.progress],
+                              cancels=[event], queue=False)
 
         def _delete(state):
             if state and state.get("prefix"):
