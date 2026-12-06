@@ -19,6 +19,8 @@ Hosted at **https://www.mediatoolbox.pp.ua/**.
 ## Repository layout
 
 ```text
+AGENTS.md            # agent guidance — the single maintained source
+CLAUDE.md            # only imports AGENTS.md (@AGENTS.md); don't add content
 README.md            # single README (no Space frontmatter committed)
 gradio_sdk.txt       # stash of both ready-to-paste frontmatter blocks (CPU/GPU)
 Dockerfile.cpu       # CPU Docker source; deployed as root Dockerfile
