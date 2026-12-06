@@ -54,6 +54,11 @@ CSS = """
 }
 
 .gradio-container { max-width: 1180px !important; margin: 0 auto !important; }
+/* Flex items default to min-width:auto, so a wide table (History) would
+   stretch the whole page on phones. Let it scroll inside its own box. */
+.gradio-container { min-width: 0 !important; width: 100%; }
+.gradio-container .main, .gradio-container .wrap, .gradio-container .contain, .gradio-container .tabs,
+.gradio-container .tabitem, .gradio-container .table-wrap { min-width: 0 !important; max-width: 100%; }
 
 /* ---------- Header ---------------------------------------------------- */
 .app-header {
