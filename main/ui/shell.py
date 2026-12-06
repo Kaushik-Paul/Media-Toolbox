@@ -15,18 +15,31 @@ ACTIVITY_REFRESH_SECONDS = 2.0
 
 
 THEME_TOGGLE = """
-<div class="theme-toggle-wrap">
-  <button id="theme-toggle" type="button" aria-label="Toggle light and dark mode">
-    <span class="theme-toggle-icon" aria-hidden="true">◐</span>
-    <span class="theme-toggle-label">Theme</span>
-  </button>
-</div>
+<button id="theme-toggle" type="button" aria-label="Toggle light and dark mode">
+  <span class="theme-toggle-icon" aria-hidden="true">◐</span>
+  <span class="theme-toggle-label">Theme</span>
+</button>
 """
 
 
+def header_html(title: str, subtitle_html: str, logo: str = "▶") -> str:
+    """App header bar: brand on the left, theme toggle on the right.
+
+    ``subtitle_html`` is trusted markup built by the app (it may hold a link).
+    """
+    return (
+        "<header class='app-header'>"
+        "<div class='app-brand'>"
+        f"<div class='app-logo' aria-hidden='true'>{html.escape(logo)}</div>"
+        f"<div><h1>{html.escape(title)}</h1><p>{subtitle_html}</p></div>"
+        "</div>"
+        f"<div class='app-header-actions'>{THEME_TOGGLE}</div>"
+        "</header>"
+    )
+
+
 def global_controls() -> None:
-    """Theme toggle and toolbox activity / force cancellation."""
-    gr.HTML(THEME_TOGGLE)
+    """Toolbox activity / force cancellation (the theme toggle is in the header)."""
     with gr.Accordion("Toolbox activity / force cancel", open=False):
         gr.Markdown(
             "Only one upload or conversion can run at a time. Check activity shows "
