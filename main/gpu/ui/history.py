@@ -37,7 +37,8 @@ def _load_jobs():
     return rows, prefixes
 
 
-def history_tab():
+def history_tab(tab: gr.Tab | None = None):
+    """Render the History tab; when ``tab`` is given, load the jobs on open."""
     gr.Markdown("Jobs from this Space and the CPU Toolbox. Outputs are kept for 24 hours.")
     refresh_btn = gr.Button("Refresh", size="sm")
     table = gr.Dataframe(headers=HEADERS, value=[], interactive=False, wrap=True, label="Recent jobs")
@@ -53,6 +54,8 @@ def history_tab():
         return rows, prefixes
 
     refresh_btn.click(fn=_refresh, inputs=[], outputs=[table, prefixes_state])
+    if tab is not None:
+        tab.select(fn=_refresh, inputs=[], outputs=[table, prefixes_state], show_progress="hidden")
 
     def _select(prefixes, evt: gr.SelectData):
         if not prefixes or evt.index[0] >= len(prefixes):
