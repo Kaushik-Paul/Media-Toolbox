@@ -9,6 +9,7 @@ import gradio as gr
 from backend.services import get_services
 from core.activity import ActivitySnapshot
 from core.time_utils import format_hms
+from ui.components import eta_html
 
 ACTIVITY_REFRESH_SECONDS = 2.0
 
@@ -84,14 +85,7 @@ def _status_html(current: ActivitySnapshot) -> str:
             f"<div class='progress-bar-inner' style='width:{pct:.1f}%'></div></div>"
         )
         progress = f"{pct:.1f}%"
-    if current.eta_seconds is not None:
-        eta = f"<span>~{format_hms(current.eta_seconds)} remaining</span>"
-    elif current.percent is None:
-        eta = ""
-    elif current.percent >= 100.0:
-        eta = "<span>Finishing up</span>"
-    else:
-        eta = "<span>Estimating time remaining…</span>"
+    eta = eta_html(current.percent, current.eta_seconds)
     return (
         "<div class='progress-wrap activity-status'>"
         f"<div class='activity-head'><b>Busy:</b> {label}</div>"
