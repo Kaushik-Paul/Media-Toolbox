@@ -117,6 +117,24 @@ Useful overrides: `WORK_DIR=/tmp/mt BUCKET_MOUNT=/tmp/mt-bucket`.
   switched to the Gradio block for GPU deploys. The deploy helper maps root
   `requirements.gpu.txt` / `packages.gpu.txt` to the builder filenames.
 
+## Git / PR workflow
+
+- Split every problem statement into **multiple small, focused PRs**, never
+  one big PR. One PR per logical step (e.g. code change, docs/README, agent
+  guidance, deploy-script change), each independently reviewable and leaving
+  `master` working.
+- Per PR: branch off the latest `master` (never commit to `master` directly),
+  make the change, run the relevant verification checklist steps below,
+  commit, push, `gh pr create --base master`, then merge it yourself with
+  `gh pr merge --merge --delete-branch`. Pull `master` before starting the
+  next PR so stacked work builds on what was merged.
+- Merging into `master` is pre-authorized for this repo — don't stop to ask
+  before merging each PR. Only stop if verification fails or the merge
+  conflicts.
+- After the PRs for a task are merged, redeploy whichever Spaces the change
+  affects (see Deployment). Shared code under `main/core`, `main/backend`, or
+  `main/ui` affects **both** Spaces.
+
 ## Gradio 6 gotchas (this repo uses gradio>=6)
 
 - `theme`/`css` are **not** `gr.Blocks()` constructor args anymore — they are
