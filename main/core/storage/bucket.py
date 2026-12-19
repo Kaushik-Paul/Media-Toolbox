@@ -33,10 +33,19 @@ class JobExpiredError(Exception):
 
 
 class BucketStorage:
-    def __init__(self, root: Path):
+    """Shared job storage.
+
+    ``visible_sources`` limits which jobs this process can read, download, or
+    delete. The public CPU Space passes ``{"cpu"}`` so jobs written by the
+    login-gated GPU Space into the same bucket stay invisible to it. ``None``
+    (the GPU Space) sees every job.
+    """
+
+    def __init__(self, root: Path, visible_sources: frozenset[str] | None = None):
         self.root = Path(root)
         self.jobs_root = self.root / JOBS_DIR
         self.jobs_root.mkdir(parents=True, exist_ok=True)
+        self.visible_sources = visible_sources
 
     # -- write ---------------------------------------------------------------
 
@@ -77,11 +86,15 @@ class BucketStorage:
 
     def get_manifest(self, prefix: str) -> JobManifest:
         try:
-            return read_manifest(self._manifest_path(prefix))
+            manifest = read_manifest(self._manifest_path(prefix))
         except JobNotFoundError:
             raise
         except Exception as exc:
             raise JobNotFoundError(f"Unreadable manifest for {prefix}: {exc}") from exc
+        if self.visible_sources is not None and manifest.source not in self.visible_sources:
+            # Indistinguishable from a missing job: never confirm it exists.
+            raise JobNotFoundError(prefix)
+        return manifest
 
     def list_jobs(self, include_expired: bool = False, now: float | None = None) -> list[tuple[str, JobManifest]]:
         """Return (prefix, manifest) pairs, newest completed first, hiding expired jobs."""
@@ -118,6 +131,11 @@ class BucketStorage:
     def delete_job(self, prefix: str) -> bool:
         if parse_job_prefix(prefix) is None:
             return False
+        if self.visible_sources is not None:
+            try:
+                self.get_manifest(prefix)
+            except JobNotFoundError:
+                return False
         target = self.jobs_root / prefix
         if not target.exists():
             return False
