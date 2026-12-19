@@ -21,7 +21,22 @@ from core.time_utils import format_countdown, format_hms, format_size
 
 from gpu.backend.job_manager import JobStatus, OperationError
 from gpu.backend.services import get_services
-from ui.components import button_states, download_item_html, progress_html, with_button_state
+from ui.components import (
+    AUTO_START_LABEL,
+    batch_done_progress_html,
+    batch_items,
+    batch_percent,
+    batch_progress_html,
+    batch_result_html,
+    button_states,
+    cancel_tracked_jobs,
+    delete_tracked_jobs,
+    download_item_html,
+    poll_jobs,
+    progress_html,
+    wire_auto_start,
+    with_button_state,
+)
 
 
 def download_url(prefix: str, file_id: str) -> str:
@@ -233,7 +248,11 @@ def result_card_html(state) -> str:
 class OpUI:
     """Run/cancel/delete buttons plus polling wiring for one GPU operation."""
 
-    def __init__(self, run_label: str = "Run"):
+    def __init__(self, run_label: str = "Run", auto_start: bool = True):
+        self.auto_start = (
+            gr.Checkbox(False, label=AUTO_START_LABEL, elem_classes=["auto-start"])
+            if auto_start else None
+        )
         with gr.Row(elem_classes=["run-row"]):
             self.run_btn = gr.Button(run_label, variant="primary", scale=3)
             self.cancel_btn = gr.Button("Cancel", variant="stop", scale=1, visible=False)
@@ -254,29 +273,37 @@ class OpUI:
         inputs = list(file_components) + [param_components[k] for k in param_keys]
 
         outputs = self.outputs()
+        all_outputs = outputs + [self.run_btn, self.cancel_btn]
 
         def _run(*values):
             params = dict(zip(param_keys, values[len(file_components):]))
             op_name = operation(params) if callable(operation) else operation
-            frames = self._execute(op_name, values[: len(file_components)], params)
+            file_values = values[: len(file_components)]
+            paths = [p for value in file_values for p in file_paths(value)]
+            if len(file_components) == 1 and len(paths) > 1:
+                frames = self._execute_batch(op_name, paths, params)
+            else:
+                frames = self._execute(op_name, file_values, params)
             yield from with_button_state(frames, len(outputs))
 
-        event = self.run_btn.click(fn=_run, inputs=inputs,
-                                   outputs=outputs + [self.run_btn, self.cancel_btn])
+        event = self.run_btn.click(fn=_run, inputs=inputs, outputs=all_outputs)
+        events = [event]
+        if self.auto_start is not None:
+            events.append(
+                wire_auto_start(self.auto_start, file_components[0], _run, inputs, all_outputs)
+            )
 
         def _cancel(state):
-            if state and state.get("job_id"):
-                services.jobs.cancel(state["job_id"])
+            cancel_tracked_jobs(services.jobs, state)
             # The cancelled generator never yields its final frame, so restore here.
             return (*button_states(False), error_html("Job cancelled."))
 
         self.cancel_btn.click(fn=_cancel, inputs=[self.job_state],
                               outputs=[self.run_btn, self.cancel_btn, self.progress],
-                              cancels=[event], queue=False)
+                              cancels=events, queue=False)
 
         def _delete(state):
-            if state and state.get("prefix"):
-                services.storage.delete_job(state["prefix"])
+            delete_tracked_jobs(services.storage, state)
             return gr.update(visible=False), "", {}
 
         self.delete_btn.click(
@@ -285,6 +312,29 @@ class OpUI:
             outputs=[self.result_group, self.result_html, self.job_state],
         )
         return event
+
+    def _execute_batch(self, operation: str, paths: list[Path], params: dict):
+        """One job per file with the same settings, run one after another."""
+        services = get_services()
+        try:
+            job_ids = services.jobs.submit_batch(operation, batch_items(paths), params)
+        except OperationError as exc:
+            yield error_html(str(exc), exc.details), gr.update(visible=False), "", {}
+            return
+        state_box = {"job_ids": job_ids}
+        started = time.monotonic()
+        eta = ProgressEta()
+        states: list = []
+        for states, done in poll_jobs(services.jobs, job_ids):
+            if done:
+                break
+            percent = batch_percent(states)
+            eta.observe(percent)
+            yield (batch_progress_html(states, time.monotonic() - started, eta.eta_seconds()),
+                   gr.update(visible=False), "", state_box)
+        state_box["prefixes"] = [s.result.prefix for s in states if s is not None and s.result]
+        yield (batch_done_progress_html(states, time.monotonic() - started),
+               gr.update(visible=True), batch_result_html(states), state_box)
 
     def _execute(self, operation: str, file_values, params: dict):
         services = get_services()
