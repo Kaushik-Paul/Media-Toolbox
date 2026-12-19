@@ -171,6 +171,7 @@ CSS = """
     display: flex; gap: 0.4rem 1.4rem; flex-wrap: wrap; margin-top: 0.55rem;
     font-size: 0.88rem; color: var(--mt-muted); font-variant-numeric: tabular-nums;
 }
+.activity-lanes { display: flex; flex-direction: column; gap: 0.5rem; }
 .activity-status .activity-head { margin-bottom: 0.2rem; }
 .activity-status .dim { font-size: 0.9rem; margin-bottom: 0.55rem; }
 .activity-status .activity-bar { margin-top: 0.35rem; }

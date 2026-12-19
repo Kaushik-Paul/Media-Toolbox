@@ -1,20 +1,34 @@
-"""Process-wide exclusive activity coordination.
+"""Process-wide activity coordination.
 
-Uploads and jobs use the same coordinator so a Space accepts only one heavy
-activity at a time.  The lease token prevents an old request from releasing a
-newer activity accidentally.
+Work runs in two independent lanes so a Space never does two heavy things of
+the same kind at once, yet can receive files while it converts:
 
-Whoever holds the lease reports progress with ``update()``; ``snapshot()``
-derives a best-effort ETA from the observed progress rate so the shared
-"Toolbox activity" panel can show how far along the current task is.
+- the *job* lane runs one conversion/inference job (or batch) at a time;
+  further jobs wait in FIFO order (``wait_begin``) instead of failing;
+- the *transfer* lane accepts one browser upload or remote URL download at a
+  time and refuses others (``begin`` raises ``ActivityBusyError``).
+
+The lease token prevents an old request from releasing a newer activity
+accidentally. Whoever holds a lease reports progress with ``update()``;
+snapshots derive a best-effort ETA from the observed progress rate so the
+shared "Toolbox activity" panel can show how far along each lane is.
 """
 from __future__ import annotations
 
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
+
+
+JOB_LANE = "job"
+TRANSFER_LANE = "transfer"
+
+
+def lane_for(kind: str) -> str:
+    """Jobs share the job lane; uploads and URL downloads share the transfer lane."""
+    return JOB_LANE if kind == "job" else TRANSFER_LANE
 
 
 # An ETA needs a little history before the observed rate means anything.
@@ -80,6 +94,8 @@ class ActivitySnapshot:
     percent: float | None = None
     detail: str = ""
     eta_seconds: float | None = None
+    # Jobs (batches) waiting for the job lane, across the whole Space.
+    queued: int = 0
 
 
 @dataclass(frozen=True)
@@ -92,21 +108,63 @@ class ActivityBusyError(RuntimeError):
     pass
 
 
+@dataclass
+class _Lane:
+    token: str = ""
+    kind: str = ""
+    label: str = ""
+    started_at: float = 0.0
+    cancel_event: threading.Event | None = None
+    cancel_callback: Callable[[], None] | None = None
+    progress: ProgressEta = field(default_factory=ProgressEta)
+    detail: str = ""
+
+    def claim(self, kind: str, label: str,
+              cancel_callback: Callable[[], None] | None) -> ActivityLease:
+        token = uuid.uuid4().hex
+        cancel_event = threading.Event()
+        self.token = token
+        self.kind = kind
+        self.label = label
+        self.started_at = time.time()
+        self.cancel_event = cancel_event
+        self.cancel_callback = cancel_callback
+        self.progress.reset()
+        self.detail = ""
+        return ActivityLease(token=token, cancel_event=cancel_event)
+
+    def clear(self) -> None:
+        self.token = ""
+        self.kind = ""
+        self.label = ""
+        self.started_at = 0.0
+        self.cancel_event = None
+        self.cancel_callback = None
+        self.progress.reset()
+        self.detail = ""
+
+
+@dataclass(eq=False)
+class _Waiter:
+    label: str
+    cancel_callback: Callable[[], None] | None
+
+
 class ActivityCoordinator:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._token = ""
-        self._kind = ""
-        self._label = ""
-        self._started_at = 0.0
-        self._cancel_event: threading.Event | None = None
-        self._cancel_callback: Callable[[], None] | None = None
-        self._progress = ProgressEta()
-        self._detail = ""
+        self._changed = threading.Condition(self._lock)
+        self._lanes = {JOB_LANE: _Lane(), TRANSFER_LANE: _Lane()}
+        # FIFO of jobs waiting for the job lane.
+        self._waiters: list[_Waiter] = []
 
-    def _reset_progress(self) -> None:
-        self._progress.reset()
-        self._detail = ""
+    def _lane_of_token(self, token: str) -> _Lane | None:
+        if not token:
+            return None
+        for lane in self._lanes.values():
+            if lane.token == token:
+                return lane
+        return None
 
     def begin(
         self,
@@ -114,28 +172,64 @@ class ActivityCoordinator:
         label: str,
         cancel_callback: Callable[[], None] | None = None,
     ) -> ActivityLease:
+        """Claim the kind's lane now, or raise ``ActivityBusyError``."""
+        name = lane_for(kind)
         with self._lock:
-            if self._token:
+            lane = self._lanes[name]
+            if lane.token or (name == JOB_LANE and self._waiters):
+                busy = lane.label or lane.kind or "queued jobs"
                 raise ActivityBusyError(
-                    f"Toolbox is busy: {self._label or self._kind}. "
+                    f"Toolbox is busy: {busy}. "
                     "Wait for it to finish or use Force cancel in Toolbox activity."
                 )
-            token = uuid.uuid4().hex
-            cancel_event = threading.Event()
-            self._token = token
-            self._kind = kind
-            self._label = label
-            self._started_at = time.time()
-            self._cancel_event = cancel_event
-            self._cancel_callback = cancel_callback
-            self._reset_progress()
-            return ActivityLease(token=token, cancel_event=cancel_event)
+            return lane.claim(kind, label, cancel_callback)
+
+    def wait_begin(
+        self,
+        kind: str,
+        label: str,
+        should_abort: Callable[[], bool],
+        cancel_callback: Callable[[], None] | None = None,
+        on_wait: Callable[[], None] | None = None,
+    ) -> ActivityLease | None:
+        """Block until the lane is free and every earlier waiter has started.
+
+        Returns None if ``should_abort()`` turns true first. ``on_wait`` runs
+        once (outside the lock) if the caller has to queue at all, and
+        ``cancel_callback`` lets Force cancel reach queued work too.
+        """
+        name = lane_for(kind)
+        waiter = _Waiter(label, cancel_callback)
+        notified_wait = False
+        with self._lock:
+            self._waiters.append(waiter)
+            try:
+                while True:
+                    if should_abort():
+                        return None
+                    lane = self._lanes[name]
+                    if not lane.token and self._waiters[0] is waiter:
+                        return lane.claim(kind, label, cancel_callback)
+                    if not notified_wait and on_wait is not None:
+                        notified_wait = True
+                        self._lock.release()
+                        try:
+                            on_wait()
+                        finally:
+                            self._lock.acquire()
+                        continue
+                    # Re-check periodically: per-job cancellation does not notify.
+                    self._changed.wait(0.5)
+            finally:
+                self._waiters.remove(waiter)
+                self._changed.notify_all()
 
     def set_cancel_callback(self, token: str, callback: Callable[[], None]) -> bool:
         with self._lock:
-            if token != self._token:
+            lane = self._lane_of_token(token)
+            if lane is None:
                 return False
-            self._cancel_callback = callback
+            lane.cancel_callback = callback
             return True
 
     def update(
@@ -147,51 +241,75 @@ class ActivityCoordinator:
         """Report progress (0-100) and/or a short status line for the lease."""
         now = time.time()
         with self._lock:
-            if token != self._token:
+            lane = self._lane_of_token(token)
+            if lane is None:
                 return False
             if detail is not None:
-                self._detail = detail
+                lane.detail = detail
             if percent is not None:
-                self._progress.observe(percent, now)
+                lane.progress.observe(percent, now)
             return True
 
     def finish(self, token: str) -> bool:
         with self._lock:
-            if token != self._token:
+            lane = self._lane_of_token(token)
+            if lane is None:
                 return False
-            self._token = ""
-            self._kind = ""
-            self._label = ""
-            self._started_at = 0.0
-            self._cancel_event = None
-            self._cancel_callback = None
-            self._reset_progress()
+            lane.clear()
+            self._changed.notify_all()
             return True
 
     def cancel_current(self) -> ActivitySnapshot:
+        """Force cancel everything: running work in both lanes and queued jobs."""
         with self._lock:
             snapshot = self._snapshot_unlocked()
-            event = self._cancel_event
-            callback = self._cancel_callback
-        if event is not None:
+            events = [lane.cancel_event for lane in self._lanes.values() if lane.cancel_event]
+            callbacks = [lane.cancel_callback for lane in self._lanes.values()
+                         if lane.token and lane.cancel_callback]
+            callbacks += [w.cancel_callback for w in self._waiters if w.cancel_callback]
+        for event in events:
             event.set()
-        if callback is not None:
+        for callback in callbacks:
             callback()
         return snapshot
 
     def snapshot(self) -> ActivitySnapshot:
+        """The job lane if busy, else the transfer lane (plus the queue size)."""
         with self._lock:
             return self._snapshot_unlocked()
 
+    def snapshots(self) -> list[ActivitySnapshot]:
+        """Every busy lane (job first). Empty when the toolbox is idle."""
+        with self._lock:
+            queued = len(self._waiters)
+            return [self._lane_snapshot(lane, queued)
+                    for lane in (self._lanes[JOB_LANE], self._lanes[TRANSFER_LANE])
+                    if lane.token]
+
+    @property
+    def queued(self) -> int:
+        with self._lock:
+            return len(self._waiters)
+
     def _snapshot_unlocked(self) -> ActivitySnapshot:
+        queued = len(self._waiters)
+        for name in (JOB_LANE, TRANSFER_LANE):
+            lane = self._lanes[name]
+            if lane.token:
+                return self._lane_snapshot(lane, queued)
+        return ActivitySnapshot(busy=bool(queued), queued=queued)
+
+    @staticmethod
+    def _lane_snapshot(lane: _Lane, queued: int) -> ActivitySnapshot:
         return ActivitySnapshot(
-            busy=bool(self._token),
-            kind=self._kind,
-            label=self._label,
-            started_at=self._started_at,
-            percent=self._progress.percent,
-            detail=self._detail,
-            eta_seconds=self._progress.eta_seconds(),
+            busy=True,
+            kind=lane.kind,
+            label=lane.label,
+            started_at=lane.started_at,
+            percent=lane.progress.percent,
+            detail=lane.detail,
+            eta_seconds=lane.progress.eta_seconds(),
+            queued=queued,
         )
 
 
