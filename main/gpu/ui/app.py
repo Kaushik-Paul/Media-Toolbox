@@ -40,13 +40,15 @@ def build_blocks() -> gr.Blocks:
         global_controls()
         gr.HTML(QUOTA_BANNER)
         gr.Markdown(
-            "Upload once, then reuse this media in the compatible Video, Audio, "
-            "Subtitle, Transcription, Stem Separation, and AI Upscaling tools.",
+            "Upload one or more files, then reuse them in the compatible Video, Audio, "
+            "Subtitle, Transcription, Stem Separation, and AI Upscaling tools. "
+            "Several files run as a batch: same settings, one job per file.",
             elem_classes=["hint"],
         )
         shared_media = upload_row(
-            "Shared media",
+            "Shared media (one or more files)",
             file_types=["video", "audio", "image"],
+            file_count="multiple",
         )
         with gr.Tabs(elem_classes=["main-tabs"]):
             def _gpu_tabs() -> None:
