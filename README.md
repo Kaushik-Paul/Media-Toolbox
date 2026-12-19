@@ -109,13 +109,22 @@ Utilities/Advanced upload) to process them all with the same settings:
 3. Drop the files. With auto-start the batch begins as soon as the upload
    completes; otherwise press the tool's run button once.
 
-Files run one after another (one batch holds the toolbox, like a single
-job). Each file becomes its own job with its own downloads, History row, and
-24-hour expiry; the progress card lists every file live, so finished files
-can be downloaded while the rest are still processing. **Cancel** (or
-**Force cancel**) stops the current file and skips the rest. Concatenate
-joins every uploaded file; Merge A+V and Subtitle Add/Burn take one video at
-a time.
+Files run one after another. Each file becomes its own job with its own
+downloads, History row, and 24-hour expiry; the progress card lists every
+file live, so finished files can be downloaded while the rest are still
+processing.
+
+You can keep adding files while a batch runs: drop more into the same upload
+box. With auto-start on, the new files join the tool's live list as soon as
+their upload finishes (only the newly added files, never the ones already
+done). With auto-start off, press **Add new files to queue** (the run button
+while a batch is running). Starting a different tool while one runs puts
+that job in the queue behind it instead of failing.
+
+**Cancel** stops the tool's current file and skips its remaining files;
+**Force cancel all** in Toolbox activity stops everything running and queued.
+Concatenate joins every uploaded file; Merge A+V and Subtitle Add/Burn take
+one video at a time.
 
 Public cloud-drive links must be downloadable without signing in. Server-side
 URL fetching is often the fastest option for large files because the source is
@@ -406,8 +415,11 @@ python main/cleanup/cleanup.py --bucket /data/media-bucket --dry-run
 
 - Large browser transfers are limited by the user's network and the Hugging
   Face edge path; a fixed upload or download duration cannot be guaranteed.
-- A batch must be uploaded in one go: while a batch (or any job) is running,
-  new uploads are refused until it finishes.
+- One conversion runs at a time (more wait in the queue) and one upload or
+  URL download at a time; a second simultaneous upload is refused until the
+  first finishes.
+- The queue lives in memory: restarting the Space drops queued jobs
+  (finished outputs stay in the bucket).
 - Target-size encoding requires a detectable source duration.
 - Image-based subtitle formats such as PGS cannot be exported as text.
 - Video AI upscaling is experimental and intentionally limited to short,
