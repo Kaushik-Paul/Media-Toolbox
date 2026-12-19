@@ -97,11 +97,17 @@ Useful overrides: `WORK_DIR=/tmp/mt BUCKET_MOUNT=/tmp/mt-bucket`.
   `ui/app.py`.
 - Batches: a shared upload with several files makes a single-input tool call
   `jobs.submit_batch()` (`backend/batch.py::BatchJobsMixin`, used by both job
-  managers). One job per file, run sequentially under ONE activity lease;
+  managers). One job per file, run sequentially under ONE job-lane lease;
   `submit()` is a batch of one. Job managers implement `_new_state()` and
-  `_execute()` (which must never release the lease). Pass
+  `_execute()` (which must never release the lease).
+- Activity lanes (`core/activity.py`): the job lane runs one job/batch and
+  queues the rest FIFO (`wait_begin`, never "busy"); the transfer lane allows
+  one upload or URL download at a time alongside it (`begin` raises busy).
+- Tool UIs subclass `ui/components.py::OpUIBase` (CPU `OpUI`, GPU
+  `gpu/ui/common.py::OpUI`). Single-input tools follow a per-session run in
+  `ui/tool_runs.py`; later uploads / "Add new files to queue" join it. Pass
   `OpUI(..., auto_start=False)` for multi-input tools (Merge, Subtitle
-  Add/Burn, Concatenate); tool code reading a shared file value must accept a
+  Add/Burn, Concatenate); code reading a shared file value must accept a
   list (use `file_paths()`).
 - Operations write to `ctx.out_dir` via `part_path_for()` +
   `finalize_output()` (probes then renames from `.part`).
@@ -168,6 +174,14 @@ Useful overrides: `WORK_DIR=/tmp/mt BUCKET_MOUNT=/tmp/mt-bucket`.
   light values.
 - Gradio patches `gr.HTML` output in place: a `MutationObserver` watching only
   `childList` misses progress updates — also observe the attributes you read.
+- Listeners default to `trigger_mode="once"`: the browser silently drops a
+  re-trigger while that listener's event is still running. Anything that must
+  fire during a tool's run (run button, auto-start, upload probe) uses
+  `trigger_mode="multiple"` (and `concurrency_limit=None` where a second event
+  must run alongside the first).
+- Polling generators should not re-send unchanged outputs: re-hiding the
+  result group every poll raced the final "show result" update on the heavy
+  GPU page. Use `OpUIBase.progress_frame()` (progress + state only).
 - Flex items default to `min-width:auto`; wide content (History table) widened
   the whole page on phones until the container chain got `min-width:0`.
   Check `document.documentElement.scrollWidth` at 390px after layout changes.
