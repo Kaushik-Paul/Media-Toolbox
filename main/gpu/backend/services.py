@@ -30,6 +30,10 @@ class HybridJobManager:
         manager = self.gpu if operation in GPU_OPERATIONS else self.cpu
         return manager.submit(operation, input_paths, original_filename, params)
 
+    def submit_batch(self, operation, items, params):
+        manager = self.gpu if operation in GPU_OPERATIONS else self.cpu
+        return manager.submit_batch(operation, items, params)
+
     def get(self, job_id):
         return self.gpu.get(job_id) or self.cpu.get(job_id)
 
