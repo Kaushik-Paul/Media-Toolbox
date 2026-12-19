@@ -42,14 +42,15 @@ def global_controls() -> None:
     """Toolbox activity / force cancellation (the theme toggle is in the header)."""
     with gr.Accordion("Toolbox activity / force cancel", open=False) as panel:
         gr.Markdown(
-            "Only one upload or conversion can run at a time. This panel shows "
-            "live progress and an estimated time remaining. Force cancel stops "
-            "whatever is currently running."
+            "One conversion runs at a time; more jobs wait in a queue. One upload "
+            "or URL download can run alongside it. This panel shows live progress "
+            "and an estimated time remaining. Force cancel stops everything "
+            "running and queued."
         )
         with gr.Row(equal_height=True, elem_classes=["activity-actions"]):
             status_btn = gr.Button("Check activity", scale=1, min_width=180)
             cancel_btn = gr.Button(
-                "Force cancel current", variant="stop", scale=1, min_width=220
+                "Force cancel all", variant="stop", scale=1, min_width=220
             )
         status = gr.HTML()
         # Live refresh while something is running; switches itself off once the
@@ -57,8 +58,11 @@ def global_controls() -> None:
         refresh = gr.Timer(ACTIVITY_REFRESH_SECONDS, active=False)
 
         def _refresh() -> tuple[str, gr.Timer]:
-            current = get_services().activity.snapshot()
-            return _status_html(current), gr.Timer(active=current.busy)
+            activity = get_services().activity
+            lanes = activity.snapshots()
+            queued = activity.queued
+            busy = bool(lanes) or bool(queued)
+            return _status_html(lanes, queued), gr.Timer(active=busy)
 
         status_btn.click(fn=_refresh, inputs=[], outputs=[status, refresh], queue=False)
         # Opening the panel shows the current status without an extra click.
@@ -73,19 +77,32 @@ def global_controls() -> None:
             current = get_services().activity.cancel_current()
             if not current.busy:
                 return "<div class='media-info-card'><b>Nothing is running.</b></div>"
+            what = html.escape(current.label or current.kind or "queued jobs")
+            queued = f" and {current.queued} queued job(s)" if current.queued else ""
             return (
                 "<div class='media-info-card'><b>Cancellation requested:</b> "
-                f"{html.escape(current.label or current.kind)}. The workspace will "
-                "become available as soon as the active worker exits.</div>"
+                f"{what}{queued}. The workspace will become available as soon "
+                "as the active workers exit.</div>"
             )
 
         cancel_btn.click(fn=_cancel, inputs=[], outputs=[status], queue=False)
 
 
-def _status_html(current: ActivitySnapshot) -> str:
-    """Busy/available card with a progress bar, elapsed time, and ETA."""
-    if not current.busy:
+def _status_html(lanes: list[ActivitySnapshot], queued: int = 0) -> str:
+    """One card per busy lane (job, then upload/download) plus the queue size."""
+    if not lanes and not queued:
         return "<div class='media-info-card'><b>Available</b></div>"
+    cards = [_lane_html(lane) for lane in lanes]
+    if queued:
+        cards.append(
+            f"<div class='media-info-card'><b>Queued:</b> {queued} more "
+            f"job{'s' if queued != 1 else ''} waiting for the current one.</div>"
+        )
+    return "<div class='activity-lanes'>" + "".join(cards) + "</div>"
+
+
+def _lane_html(current: ActivitySnapshot) -> str:
+    """Busy card with a progress bar, elapsed time, and ETA."""
     elapsed = max(0.0, time.time() - current.started_at)
     label = html.escape((current.label or current.kind).capitalize())
     detail = (
