@@ -80,6 +80,11 @@ Useful overrides: `WORK_DIR=/tmp/mt BUCKET_MOUNT=/tmp/mt-bucket`.
 9. No SQL database, no Redis/Celery, no user accounts. The bucket is the
    persistence layer.
 10. No secrets in source. Config via env vars — see `core/config.py::Settings`.
+11. Shared-bucket privacy: the public CPU Space builds `BucketStorage` with
+    `visible_sources={settings.source}`, so GPU-Space jobs act as missing (404)
+    there. Never bypass storage to read the bucket directly. Every GPU FastAPI
+    route that touches jobs needs `Depends(require_login)` (`main/gpu/app.py`),
+    because Gradio's `auth_dependency` only guards Gradio's own routes.
 
 ## Conventions
 
