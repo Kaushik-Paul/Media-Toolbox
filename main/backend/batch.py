@@ -2,9 +2,10 @@
 
 A batch is one operation with one parameter set applied to several uploaded
 files. Every file becomes its own job (own manifest, own bucket prefix, own
-History row), but the whole batch holds a single activity lease and runs on a
+History row), but the whole batch holds a single job-lane lease and runs on a
 single worker thread, one file after another. A single submit is simply a
-batch of one.
+batch of one. Submitting while another batch runs never fails: the new batch
+waits its turn in the activity coordinator's FIFO queue.
 
 Host classes provide:
 
@@ -13,16 +14,16 @@ Host classes provide:
   (validates the input and raises ``operation_error``),
 - ``_execute(state, input_paths, params, activity_token)`` (runs one job to a
   terminal status and never releases the activity lease),
-- ``activity``, ``_jobs``, and ``_lock``.
+- ``_set(state, status, text)``, ``metrics``, ``activity``, ``_jobs``, ``_lock``.
 """
 from __future__ import annotations
 
 import contextvars
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core.activity import ActivityBusyError
 
 
 @dataclass(frozen=True)
@@ -62,49 +63,63 @@ class BatchJobsMixin:
                 state.batch_position = (index, total)
         verb = operation.replace("_", " ")
         label = f"{verb} job" if total == 1 else f"{verb} batch ({total} files)"
-        try:
-            lease = self.activity.begin("job", label)
-        except ActivityBusyError as exc:
-            raise self.operation_error(str(exc)) from exc
+        with self._lock:
+            for state in states:
+                self._jobs[state.job_id] = state
+        # @spaces.GPU reads the visitor's X-IP-Token from Gradio's request
+        # contextvar. Plain threads do not inherit contextvars, so preserve
+        # the submitting event's context to keep ZeroGPU quota and queue
+        # priority attributed to the signed-in Hugging Face visitor.
+        request_context = contextvars.copy_context()
+        thread = threading.Thread(
+            target=request_context.run,
+            args=(
+                self._run_batch,
+                states,
+                [[Path(p) for p in item.input_paths] for item in items],
+                params,
+                label,
+            ),
+            daemon=True,
+        )
+        thread.start()
+        return [state.job_id for state in states]
 
+    def _run_batch(self, states, inputs: list[list[Path]], params: dict, label: str) -> None:
         def cancel_all() -> None:
             for state in states:
                 state.cancel_event.set()
 
-        self.activity.set_cancel_callback(lease.token, cancel_all)
-        with self._lock:
-            for state in states:
-                self._jobs[state.job_id] = state
-        try:
-            # @spaces.GPU reads the visitor's X-IP-Token from Gradio's request
-            # contextvar. Plain threads do not inherit contextvars, so preserve
-            # the submitting event's context to keep ZeroGPU quota and queue
-            # priority attributed to the signed-in Hugging Face visitor.
-            request_context = contextvars.copy_context()
-            thread = threading.Thread(
-                target=request_context.run,
-                args=(
-                    self._run_batch,
-                    states,
-                    [[Path(p) for p in item.input_paths] for item in items],
-                    params,
-                    lease.token,
-                ),
-                daemon=True,
-            )
-            thread.start()
-        except Exception:
-            self.activity.finish(lease.token)
-            raise
-        return [state.job_id for state in states]
+        def all_cancelled() -> bool:
+            return all(state.cancel_event.is_set() for state in states)
 
-    def _run_batch(self, states, inputs: list[list[Path]], params: dict, token: str) -> None:
+        def mark_waiting() -> None:
+            for state in states:
+                state.status_text = "Waiting for earlier jobs to finish"
+
+        lease = self.activity.wait_begin(
+            "job", label, should_abort=all_cancelled,
+            cancel_callback=cancel_all, on_wait=mark_waiting,
+        )
+        if lease is None:
+            # Cancelled while queued: close out without waiting for the runner.
+            for state in states:
+                self._close_cancelled(state)
+            return
         try:
             for state, input_paths in zip(states, inputs):
+                if state.status_text.startswith("Waiting"):
+                    state.status_text = "Queued"
                 # A cancelled job ends immediately as CANCELLED inside _execute.
-                self._execute(state, input_paths, params, token)
+                self._execute(state, input_paths, params, lease.token)
         finally:
-            self.activity.finish(token)
+            self.activity.finish(lease.token)
+
+    def _close_cancelled(self, state) -> None:
+        state.finished_at = time.time()
+        # Both hosts' JobStatus enums use the value "cancelled".
+        self._set(state, type(state.status)("cancelled"), "Cancelled")
+        self.metrics.jobs_cancelled += 1
 
     def _report_activity(self, state, activity_token: str) -> None:
         """Mirror job progress into the shared "Toolbox activity" panel.
