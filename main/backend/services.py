@@ -52,7 +52,9 @@ def init_services() -> Services:
             settings.bucket_mount, bucket_root,
         )
 
-    storage = BucketStorage(bucket_root)
+    # The CPU Space is public: only expose jobs it wrote itself, never the
+    # login-gated GPU Space's jobs that share this bucket.
+    storage = BucketStorage(bucket_root, visible_sources=frozenset({settings.source}))
     probe = FFprobeService(settings.ffprobe_path)
     capabilities = detect_capabilities(settings.ffmpeg_path)
     activity = get_activity()
