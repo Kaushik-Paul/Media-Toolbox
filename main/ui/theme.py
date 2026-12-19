@@ -223,6 +223,31 @@ CSS = """
     background: color-mix(in srgb, var(--mt-danger) 7%, var(--mt-surface));
 }
 
+/* ---------- Batches (several files, one job each) ---------------------- */
+.batch-cards { display: flex; flex-direction: column; gap: 0.5rem; }
+.batch-list { list-style: none; padding: 0 !important; margin: 0.8rem 0 0.35rem !important;
+    display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.batch-row { margin: 0 !important; padding: 0.6rem 0.8rem; min-width: 0;
+    border: 1px solid var(--mt-border); border-radius: 10px; background: var(--mt-subtle); }
+.batch-row[data-status="running"], .batch-row[data-status="finalizing"] {
+    border-color: color-mix(in srgb, var(--mt-accent) 55%, transparent); }
+.batch-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
+.batch-head b { min-width: 0; overflow-wrap: anywhere; }
+.batch-badge { flex: none; font-size: 0.78rem; font-weight: 600; padding: 0.1rem 0.6rem;
+    border-radius: 999px; color: var(--mt-muted);
+    background: color-mix(in srgb, var(--mt-accent) 12%, transparent); }
+.batch-row[data-status="running"] .batch-badge, .batch-row[data-status="finalizing"] .batch-badge {
+    color: var(--mt-accent); }
+.batch-row[data-status="completed"] .batch-badge { color: var(--mt-success);
+    background: color-mix(in srgb, var(--mt-success) 14%, transparent); }
+.batch-row[data-status="failed"] .batch-badge { color: var(--mt-danger);
+    background: color-mix(in srgb, var(--mt-danger) 12%, transparent); }
+.batch-row .dim { display: block; font-size: 0.86rem; }
+.batch-row .progress-bar-outer { height: 6px; margin-top: 0.35rem; }
+.batch-row .download-list { margin: 0.45rem 0 0 !important; }
+.batch-row pre { white-space: pre-wrap; font-size: 0.78rem; }
+.progress-wrap + .batch-list { margin-top: 0.6rem !important; }
+
 /* ---------- Responsive ------------------------------------------------- */
 @media (max-width: 900px) {
     .main-tabs > .tab-wrapper > .tab-container[role="tablist"] > button { padding: 0.5rem 0.85rem; }
