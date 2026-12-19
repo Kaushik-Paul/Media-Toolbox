@@ -10,7 +10,7 @@ from backend.security import AdvancedArgsError, validate_advanced_args, validate
 from backend.services import get_services
 from operations.advanced import ALLOWED_EXTENSIONS
 from operations.crop import preview_crop
-from ui.components import OpUI, UploadContext, upload_row
+from ui.components import OpUI, UploadContext, file_paths, upload_row
 
 VIDEO_UPLOAD = ["video"]
 AUDIO_UPLOAD = ["audio"]
@@ -44,13 +44,21 @@ def _audio_format_choices() -> list[str]:
 
 
 def video_source_upload() -> UploadContext:
-    gr.Markdown("Upload once, then use this video in any Video tool below.", elem_classes=["hint"])
-    return upload_row("Shared video", VIDEO_UPLOAD)
+    gr.Markdown(
+        "Upload one or more videos, then use them in any Video tool below. "
+        "Several files run as a batch: same settings, one job per file.",
+        elem_classes=["hint"],
+    )
+    return upload_row("Shared video(s)", VIDEO_UPLOAD, file_count="multiple")
 
 
 def audio_source_upload() -> UploadContext:
-    gr.Markdown("Upload once, then use this audio or video's audio track in any Audio tool below.", elem_classes=["hint"])
-    return upload_row("Shared audio or video", AV_UPLOAD)
+    gr.Markdown(
+        "Upload one or more audio or video files, then use them in any Audio tool below. "
+        "Several files run as a batch: same settings, one job per file.",
+        elem_classes=["hint"],
+    )
+    return upload_row("Shared audio or video file(s)", AV_UPLOAD, file_count="multiple")
 
 
 def subtitle_source_uploads() -> tuple[UploadContext, gr.File]:
@@ -58,7 +66,7 @@ def subtitle_source_uploads() -> tuple[UploadContext, gr.File]:
         "Upload the video once for every Subtitle tool. A subtitle file is shared by Add Track and Burn.",
         elem_classes=["hint"],
     )
-    video = upload_row("Shared video", VIDEO_UPLOAD)
+    video = upload_row("Shared video(s)", VIDEO_UPLOAD, file_count="multiple")
     return video, subtitle_file_upload()
 
 
@@ -193,12 +201,13 @@ def crop_tab(source: UploadContext):
     preview_img = gr.Image(label="Crop preview", visible=False)
 
     def _preview(file_value, state, preset_v, x_v, y_v, w_v, h_v):
-        if not file_value or not state.get("width"):
+        paths = file_paths(file_value)
+        if not paths or not state.get("width"):
             return gr.update(visible=False)
         try:
             dest = Path(tempfile.mkdtemp(prefix="crop-preview-")) / "preview.jpg"
             preview_crop(
-                get_services().settings.ffmpeg_path, Path(file_value),
+                get_services().settings.ffmpeg_path, paths[0],
                 state["width"], state["height"],
                 {"preset": preset_v, "x": x_v, "y": y_v, "width": w_v, "height": h_v},
                 dest,
@@ -237,13 +246,13 @@ def merge_tab(source: UploadContext):
             [("Shortest stream wins", "shortest"), ("Video length wins", "video")],
             value="shortest", label="Length",
         )
-    ui = OpUI("Merge")
+    ui = OpUI("Merge", auto_start=False)
     ui.wire("merge_av", [video, audio], {"audio_mode": audio_mode, "length": length})
 
 
 def concatenate_tab(source: UploadContext):
     files = gr.File(
-        label="Additional clips (shared video is first)",
+        label="Additional clips (joined after the shared videos)",
         file_count="multiple",
         file_types=VIDEO_UPLOAD,
         type="filepath",
@@ -253,7 +262,7 @@ def concatenate_tab(source: UploadContext):
          ("Compatible join (normalize + re-encode)", "compatible")],
         value="fast", label="Join mode",
     )
-    ui = OpUI("Concatenate")
+    ui = OpUI("Concatenate", auto_start=False)
     ui.wire("concatenate", [source.file, files], {"mode": mode})
 
 
@@ -390,7 +399,7 @@ def subtitles_add_tab(video: UploadContext, subtitle: gr.File):
     with gr.Row():
         language = gr.Textbox(label="Language code", value="eng", max_lines=1)
         title = gr.Textbox(label="Track title (optional)", max_lines=1)
-    ui = OpUI("Add subtitle track")
+    ui = OpUI("Add subtitle track", auto_start=False)
     ui.wire("subtitles_add", [video.file, subtitle],
             {"mode": gr.State("subtitles_add"), "language": language, "title": title})
 
@@ -398,7 +407,7 @@ def subtitles_add_tab(video: UploadContext, subtitle: gr.File):
 def subtitles_burn_tab(video: UploadContext, subtitle: gr.File):
     picker = _stream_picker(video.info_state)
     gr.Markdown("Burning renders subtitles into the picture and requires re-encoding.", elem_classes=["hint"])
-    ui = OpUI("Burn subtitles")
+    ui = OpUI("Burn subtitles", auto_start=False)
     ui.wire("subtitles_burn", [video.file, subtitle],
             {"mode": gr.State("subtitles_burn"), "stream_index": picker})
 
@@ -409,21 +418,21 @@ def subtitles_burn_tab(video: UploadContext, subtitle: gr.File):
 
 
 def make_compatible_tab():
-    file, info, _ = upload_row("Drop a video here", VIDEO_UPLOAD)
+    file, info, _ = upload_row("Drop one or more videos here", VIDEO_UPLOAD, file_count="multiple")
     gr.Markdown("One-button output: MP4 / H.264 / AAC / yuv420p / fast-start. Plays in essentially every browser and phone.", elem_classes=["hint"])
     ui = OpUI("Make compatible")
     ui.wire("make_compatible", [file], {"mode": gr.State("make_compatible")})
 
 
 def optimize_streaming_tab():
-    file, info, _ = upload_row("Drop an MP4/MOV here", VIDEO_UPLOAD)
+    file, info, _ = upload_row("Drop one or more MP4/MOV files here", VIDEO_UPLOAD, file_count="multiple")
     gr.Markdown("Moves MP4 metadata for instant playback start. Stream copy, no re-encode.", elem_classes=["hint"])
     ui = OpUI("Optimize for streaming")
     ui.wire("optimize_streaming", [file], {"mode": gr.State("optimize_streaming")})
 
 
 def remove_metadata_tab():
-    file, info, _ = upload_row("Drop media here", AV_UPLOAD)
+    file, info, _ = upload_row("Drop one or more media files here", AV_UPLOAD, file_count="multiple")
     with gr.Row():
         keep_chapters = gr.Checkbox(False, label="Keep chapters")
         keep_rotation = gr.Checkbox(True, label="Keep rotation/language tags")
@@ -447,7 +456,7 @@ def media_info_tab():
 
 
 def advanced_tab():
-    file, info, _ = upload_row("Drop media here", AV_UPLOAD)
+    file, info, _ = upload_row("Drop one or more media files here", AV_UPLOAD, file_count="multiple")
     with gr.Row():
         ext = gr.Dropdown(sorted(ALLOWED_EXTENSIONS), value="mp4", label="Output extension")
     args = gr.Textbox(
