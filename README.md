@@ -98,6 +98,25 @@ visitor's Hugging Face GPU quota.
 5. Preview or download the result (or **Copy link** to open it on another
    device), or retrieve it later from **History**.
 
+### Batch processing
+
+Drop several files into a shared upload (the Video, Audio, or Subtitle
+uploads on the CPU Space, the shared media upload on the GPU Space, or a
+Utilities/Advanced upload) to process them all with the same settings:
+
+1. Pick the tool and its settings.
+2. Optionally tick **Start automatically when an upload finishes**.
+3. Drop the files. With auto-start the batch begins as soon as the upload
+   completes; otherwise press the tool's run button once.
+
+Files run one after another (one batch holds the toolbox, like a single
+job). Each file becomes its own job with its own downloads, History row, and
+24-hour expiry; the progress card lists every file live, so finished files
+can be downloaded while the rest are still processing. **Cancel** (or
+**Force cancel**) stops the current file and skips the rest. Concatenate
+joins every uploaded file; Merge A+V and Subtitle Add/Burn take one video at
+a time.
+
 Public cloud-drive links must be downloadable without signing in. Server-side
 URL fetching is often the fastest option for large files because the source is
 downloaded directly by the Space rather than uploaded through the browser and
@@ -387,6 +406,8 @@ python main/cleanup/cleanup.py --bucket /data/media-bucket --dry-run
 
 - Large browser transfers are limited by the user's network and the Hugging
   Face edge path; a fixed upload or download duration cannot be guaranteed.
+- A batch must be uploaded in one go: while a batch (or any job) is running,
+  new uploads are refused until it finishes.
 - Target-size encoding requires a detectable source duration.
 - Image-based subtitle formats such as PGS cannot be exported as text.
 - Video AI upscaling is experimental and intentionally limited to short,
