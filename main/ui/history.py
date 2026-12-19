@@ -32,7 +32,7 @@ def _load_jobs():
 
 def history_tab(tab: gr.Tab | None = None):
     """Render the History tab; when ``tab`` is given, load the jobs on open."""
-    gr.Markdown("Jobs from this Space and the AI Toolbox. Outputs are kept for 24 hours.")
+    gr.Markdown("Jobs from this Space. Outputs are kept for 24 hours.")
     refresh_btn = gr.Button("Refresh", size="sm")
     table = gr.Dataframe(headers=HEADERS, value=[], interactive=False, wrap=True, label="Recent jobs")
     prefixes_state = gr.State([])
