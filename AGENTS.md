@@ -95,6 +95,14 @@ Useful overrides: `WORK_DIR=/tmp/mt BUCKET_MOUNT=/tmp/mt-bucket`.
   register it in `operations/__init__.py::OPERATIONS`, add a tab builder in
   `ui/tools.py` using `ui/components.py::OpUI` + `upload_row`, and wire it in
   `ui/app.py`.
+- Batches: a shared upload with several files makes a single-input tool call
+  `jobs.submit_batch()` (`backend/batch.py::BatchJobsMixin`, used by both job
+  managers). One job per file, run sequentially under ONE activity lease;
+  `submit()` is a batch of one. Job managers implement `_new_state()` and
+  `_execute()` (which must never release the lease). Pass
+  `OpUI(..., auto_start=False)` for multi-input tools (Merge, Subtitle
+  Add/Burn, Concatenate); tool code reading a shared file value must accept a
+  list (use `file_paths()`).
 - Operations write to `ctx.out_dir` via `part_path_for()` +
   `finalize_output()` (probes then renames from `.part`).
 - Use helpers in `operations/base.py` (scale/atempo/crop filters, codec maps,
