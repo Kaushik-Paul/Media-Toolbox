@@ -15,7 +15,6 @@ This module reuses the shared core from ``main/`` (``core.*``,
 """
 from __future__ import annotations
 
-import contextvars
 import importlib
 import logging
 import shutil
@@ -26,10 +25,11 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
+from backend.batch import BatchJobsMixin
 from backend.ffmpeg_runner import FFmpegCancelled, FFmpegError, FFmpegRunner
 from backend.probe import FFprobeService
 from core.config import Settings
-from core.activity import ActivityBusyError, ActivityCoordinator, get_activity
+from core.activity import ActivityCoordinator, get_activity
 from core.filenames import new_job_id, sanitize_filename
 from core.local_files import stage_input
 from core.manifests import build_manifest
@@ -141,6 +141,8 @@ class JobState:
     finished_at: float = 0.0
     cancel_event: threading.Event = field(default_factory=threading.Event)
     result: JobResult | None = None
+    # (1-based index, total) when this job is part of a multi-file batch.
+    batch_position: tuple[int, int] | None = None
 
 
 @dataclass
@@ -178,7 +180,9 @@ def _load_operation(operation: str):
     return module
 
 
-class JobManager:
+class JobManager(BatchJobsMixin):
+    operation_error = OperationError
+
     def __init__(
         self,
         settings: Settings,
@@ -200,13 +204,12 @@ class JobManager:
 
     # -- public API ----------------------------------------------------------
 
-    def submit(
-        self,
-        operation: str,
-        input_paths: list[Path],
-        original_filename: str,
-        params: dict,
-    ) -> str:
+    # submit() / submit_batch() come from BatchJobsMixin.
+
+    def _new_state(
+        self, operation: str, input_paths: list[Path], original_filename: str
+    ) -> JobState:
+        """Validate one job's inputs and build its (queued) state."""
         if operation not in OPERATIONS:
             raise OperationError(f"Unknown operation: {operation}")
         if not input_paths:
@@ -215,45 +218,16 @@ class JobManager:
         max_bytes = self.settings.max_input_size_gb * (1024 ** 3)
         if total_input > max_bytes:
             raise OperationError(
-                f"Input is too large ({total_input / (1024 ** 3):.1f} GB). "
+                f"{original_filename or 'Input'} is too large "
+                f"({total_input / (1024 ** 3):.1f} GB). "
                 f"Limit is {self.settings.max_input_size_gb:g} GB."
             )
-        job_id = new_job_id()
-        state = JobState(
-            job_id=job_id,
+        return JobState(
+            job_id=new_job_id(),
             operation=operation,
             original_filename=sanitize_filename(original_filename),
             input_size=total_input,
         )
-        try:
-            lease = self.activity.begin("job", f"{operation.replace('_', ' ')} job")
-        except ActivityBusyError as exc:
-            raise OperationError(str(exc)) from exc
-        self.activity.set_cancel_callback(lease.token, state.cancel_event.set)
-        with self._lock:
-            self._jobs[job_id] = state
-        try:
-            # @spaces.GPU reads the visitor's X-IP-Token from Gradio's request
-            # contextvar. Plain threads do not inherit contextvars, so preserve
-            # the submitting event's context to keep ZeroGPU quota and queue
-            # priority attributed to the signed-in Hugging Face visitor.
-            request_context = contextvars.copy_context()
-            thread = threading.Thread(
-                target=request_context.run,
-                args=(
-                    self._run,
-                    state,
-                    [Path(p) for p in input_paths],
-                    params,
-                    lease.token,
-                ),
-                daemon=True,
-            )
-            thread.start()
-        except Exception:
-            self.activity.finish(lease.token)
-            raise
-        return job_id
 
     def get(self, job_id: str) -> JobState | None:
         with self._lock:
@@ -275,10 +249,6 @@ class JobManager:
         if text:
             state.status_text = text
 
-    def _report_activity(self, state: JobState, activity_token: str) -> None:
-        """Mirror job progress into the shared "Toolbox activity" panel."""
-        self.activity.update(activity_token, state.percent, state.status_text)
-
     def _check_disk(self, input_size: int) -> None:
         free = shutil.disk_usage(self.settings.work_dir.parent if not self.settings.work_dir.exists()
                                  else self.settings.work_dir).free
@@ -289,9 +259,10 @@ class JobManager:
                 f"free={free / (1024 ** 3):.1f}GB required~={required / (1024 ** 3):.1f}GB",
             )
 
-    def _run(
+    def _execute(
         self, state: JobState, input_paths: list[Path], params: dict, activity_token: str
     ) -> None:
+        """Run one job to a terminal status. The batch owns the activity lease."""
         job_id = state.job_id
         work_dir = self.settings.work_dir / job_id
         try:
@@ -380,7 +351,6 @@ class JobManager:
             log.exception("job=%s operation=%s status=failed unexpected", job_id[:8], state.operation)
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
-            self.activity.finish(activity_token)
 
     def _probe_input(self, path: Path, original_filename: str) -> MediaInfo | None:
         """Probe the input; images that ffprobe cannot read are still allowed."""
