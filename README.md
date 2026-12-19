@@ -119,9 +119,13 @@ clients to resume interrupted transfers.
   folders hourly, using the expiry timestamp encoded in each job prefix.
 - Partial, failed, and cancelled outputs are never persisted.
 
-The CPU application is public and its History view is shared. Do not submit
-sensitive media to a publicly accessible deployment. The GPU UI can be gated
-with `TOOLBOX_USERNAME` and `TOOLBOX_PASSWORD`.
+Job visibility across the shared bucket:
+
+- The **CPU Space** sees only its own jobs (`source: cpu`). Its History view and
+  API are public and shared, so do not submit sensitive media to it.
+- The **GPU Space** sees every job. Set `TOOLBOX_USERNAME` and
+  `TOOLBOX_PASSWORD` to require login for its UI *and* its `/api/jobs*` routes;
+  without them it is as public as the CPU Space.
 
 ## Security model
 
@@ -207,6 +211,10 @@ main/
 | `GET /api/jobs/{prefix}/download/{file_id}` | Expiry-checked, byte-range download |
 | `POST /api/jobs/{prefix}/delete` | Delete a job immediately |
 | `DELETE /api/jobs/{prefix}` | Delete a job immediately |
+
+The CPU Space's job routes only return CPU-Space jobs; other jobs respond
+`404`. On the GPU Space, the job routes require login (`401` otherwise) when
+credentials are configured; `/_health` stays public.
 
 ## Configuration
 
