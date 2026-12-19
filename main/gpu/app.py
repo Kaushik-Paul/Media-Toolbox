@@ -45,7 +45,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
 from core.branding import FAVICON_HEAD, FAVICON_PATH
@@ -62,6 +62,25 @@ services = init_services()
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
 app = FastAPI(title="Media AI Toolbox", version=services.settings.app_version)
+
+_cookie_auth = None
+_auth_dependency = None
+if services.gpu_settings.toolbox_username and services.gpu_settings.toolbox_password:
+    _cookie_auth = SignedCookieAuth(
+        services.gpu_settings.toolbox_username,
+        services.gpu_settings.toolbox_password,
+    )
+    _auth_dependency = _cookie_auth.user_for
+
+
+def require_login(request: Request) -> None:
+    """Gate job/download/delete routes behind the same cookie as the UI.
+
+    Gradio's auth_dependency only protects Gradio's own routes, so these
+    FastAPI routes need their own check. No-op when login is not configured.
+    """
+    if _cookie_auth is not None and _cookie_auth.user_for(request) is None:
+        raise HTTPException(status_code=401, detail="Login required")
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -101,7 +120,7 @@ def health() -> dict:
     }
 
 
-@app.get("/api/jobs")
+@app.get("/api/jobs", dependencies=[Depends(require_login)])
 def list_jobs() -> dict:
     items = []
     for prefix, manifest in services.storage.list_jobs():
@@ -119,7 +138,7 @@ def list_jobs() -> dict:
     return {"jobs": items}
 
 
-@app.get("/api/jobs/{prefix}")
+@app.get("/api/jobs/{prefix}", dependencies=[Depends(require_login)])
 def job_detail(prefix: str) -> dict:
     try:
         manifest = services.storage.get_manifest(prefix)
@@ -128,7 +147,7 @@ def job_detail(prefix: str) -> dict:
     return manifest.model_dump()
 
 
-@app.get("/api/jobs/{prefix}/download/{file_id}")
+@app.get("/api/jobs/{prefix}/download/{file_id}", dependencies=[Depends(require_login)])
 def download(prefix: str, file_id: str) -> FileResponse:
     try:
         path, manifest = services.storage.resolve_output(prefix, file_id)
@@ -142,8 +161,8 @@ def download(prefix: str, file_id: str) -> FileResponse:
     return response
 
 
-@app.delete("/api/jobs/{prefix}")
-@app.post("/api/jobs/{prefix}/delete")
+@app.delete("/api/jobs/{prefix}", dependencies=[Depends(require_login)])
+@app.post("/api/jobs/{prefix}/delete", dependencies=[Depends(require_login)])
 def delete_job(prefix: str) -> dict:
     if not services.storage.delete_job(prefix):
         raise HTTPException(status_code=404, detail="Job not found")
@@ -165,14 +184,7 @@ _allowed = [str(services.settings.work_dir)]
 # unauthenticated shell can remain stuck on "Loading..." behind the Space
 # proxy; the small FastAPI login landing page below does not depend on Gradio
 # bootstrapping before credentials are accepted.
-_cookie_auth = None
-_auth_dependency = None
-if services.gpu_settings.toolbox_username and services.gpu_settings.toolbox_password:
-    _cookie_auth = SignedCookieAuth(
-        services.gpu_settings.toolbox_username,
-        services.gpu_settings.toolbox_password,
-    )
-    _auth_dependency = _cookie_auth.user_for
+if _cookie_auth is not None:
 
     @app.get("/login")
     async def login_page():
